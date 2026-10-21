@@ -1,6 +1,6 @@
-//! Browser-style tabs. One highlight, the colour of the sheet, slides and
-//! stretches from tab to tab and joins the sheet underneath. The others sit
-//! on the background and wake up under the pointer.
+//! Browser-style tabs that share the whole bar equally. One highlight, the
+//! colour of the sheet, slides from tab to tab and joins the sheet below.
+//! The others sit on the background and wake up under the pointer.
 
 use egui::{CornerRadius, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -15,34 +15,21 @@ pub struct Tab<T> {
 }
 
 const GAP: f32 = 4.0;
-const PAD: f32 = 18.0;
 const HEIGHT: f32 = 40.0;
 const DOT: f32 = 10.0;
 
-/// Draws the tabs in a row. Returns true when the selection changed.
+/// Draws the tabs across the full width of the bar. Returns true when the
+/// selection changed.
 pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T) -> bool {
     let font = FontId::proportional(15.0);
-    let galleys: Vec<_> = tabs
-        .iter()
-        .map(|tab| {
-            ui.painter()
-                .layout_no_wrap(tab.label.to_string(), font.clone(), theme::INK)
-        })
-        .collect();
-    let widths: Vec<f32> = tabs
-        .iter()
-        .zip(&galleys)
-        .map(|(tab, galley)| galley.size().x + PAD * 2.0 + if tab.marked { DOT + 6.0 } else { 0.0 })
-        .collect();
-    let total: f32 = widths.iter().sum::<f32>() + GAP * (tabs.len().saturating_sub(1)) as f32;
+    let count = tabs.len().max(1);
+    let total = ui.available_width();
+    let width = (total - GAP * (count - 1) as f32) / count as f32;
 
     let (strip, _) = ui.allocate_exact_size(vec2(total, HEIGHT), Sense::hover());
-    let mut lefts = Vec::with_capacity(tabs.len());
-    let mut x = strip.left();
-    for width in &widths {
-        lefts.push(x);
-        x += width + GAP;
-    }
+    let lefts: Vec<f32> = (0..count)
+        .map(|index| strip.left() + index as f32 * (width + GAP))
+        .collect();
 
     let selected_index = tabs
         .iter()
@@ -56,24 +43,13 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
         0.5,
         ease_out_back,
     );
-    let highlight_width = motion::tween(
-        ui,
-        slide_id.with("w"),
-        widths[selected_index],
-        0.42,
-        ease_in_out,
-    );
-    let highlight = Rect::from_min_size(
-        pos2(highlight_left, strip.top()),
-        vec2(highlight_width, HEIGHT),
-    );
+    let highlight = Rect::from_min_size(pos2(highlight_left, strip.top()), vec2(width, HEIGHT));
 
     let painter = ui.painter().clone();
     let mut changed = false;
     let mut responses = Vec::with_capacity(tabs.len());
-    for index in 0..tabs.len() {
-        let rect =
-            Rect::from_min_size(pos2(lefts[index], strip.top()), vec2(widths[index], HEIGHT));
+    for (index, _) in tabs.iter().enumerate() {
+        let rect = Rect::from_min_size(pos2(lefts[index], strip.top()), vec2(width, HEIGHT));
         let response = ui.interact(rect, Id::new(("studydesk.tab", index)), Sense::click());
         let selected = index == selected_index;
         let hover = motion::tween(
@@ -128,15 +104,19 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
         let galley = ui
             .painter()
             .layout_no_wrap(tab.label.to_string(), font.clone(), colour);
-        let text_left = lefts[index] + PAD;
-        let text_pos = pos2(text_left, strip.center().y - galley.size().y / 2.0);
+
+        // Centre the label, and the dot after it, within the tab.
+        let dot_space = if tab.marked { DOT + 6.0 } else { 0.0 };
+        let content = galley.size().x + dot_space;
+        let start_x = lefts[index] + (width - content) / 2.0;
+        let text_pos = pos2(start_x, strip.center().y - galley.size().y / 2.0);
         ui.painter().galley(text_pos, galley.clone(), colour);
 
         if tab.marked {
             let time = ui.input(|input| input.time) as f32;
             let pulse = 0.5 + 0.5 * (time * 3.0).sin();
             ui.ctx().request_repaint();
-            let centre = pos2(text_left + galley.size().x + 8.0, strip.center().y);
+            let centre = pos2(start_x + galley.size().x + 8.0, strip.center().y);
             ui.painter().circle_filled(
                 centre,
                 3.5 + pulse * 1.2,

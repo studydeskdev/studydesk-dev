@@ -84,15 +84,13 @@ impl eframe::App for Window {
                 bottom: 0,
             }))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let running = app.timer.running();
-                    let items = Tab::ALL.map(|tab| TabItem {
-                        value: tab,
-                        label: tab.label(),
-                        marked: running && tab == Tab::Pomodoro,
-                    });
-                    tabs::strip(ui, &items, &mut app.tab);
+                let running = app.timer.running();
+                let items = Tab::ALL.map(|tab| TabItem {
+                    value: tab,
+                    label: tab.label(),
+                    marked: running && tab == Tab::Pomodoro,
                 });
+                tabs::strip(ui, &items, &mut app.tab);
             });
 
         // The status message springs in from below, and stays until dismissed.
