@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Studydesk
+Comment=Shared study availability, pomodoro, schedule, spending and notes
+Exec=studydesk
+Icon=studydesk
+Terminal=false
+Categories=Education;Office;
+Keywords=study;calendar;pomodoro;
+StartupWMClass=studydesk

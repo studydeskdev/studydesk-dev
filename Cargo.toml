@@ -12,3 +12,13 @@ eframe = "0.36.2"
 egui = "0.36.2"
 fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.14.0" }
 fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.14.0" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
+panic = "abort"
+
+# Keep the app's own code easy to debug, but let the UI and SQLite run fast.
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,7 +1,9 @@
 [package]
-name = "core"
+name = "studydesk-core"
 edition.workspace = true
 version.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+chrono = "0.4"
+rusqlite = { version = "0.40", features = ["bundled"] }

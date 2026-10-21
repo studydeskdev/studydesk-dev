@@ -5,3 +5,13 @@ version.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+studydesk-core = { path = "../core" }
+keyring = "4"
+rand = "0.9"
+reqwest = { version = "0.13", features = ["blocking", "rustls", "json", "form", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+webbrowser = "1"

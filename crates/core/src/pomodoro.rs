@@ -1,0 +1,269 @@
+//! The pomodoro cycle: work, short break, and a long break after every
+//! `cycle` work phases. Pure state, so the app drives it with elapsed time.
+
+use chrono::{Local, NaiveDateTime};
+use rusqlite::params;
+use std::time::Duration;
+
+use crate::db::{Db, Result, format_datetime};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Work,
+    ShortBreak,
+    LongBreak,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub work: Duration,
+    pub short_break: Duration,
+    pub long_break: Duration,
+    /// Work phases before a long break.
+    pub cycle: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            work: Duration::from_secs(25 * 60),
+            short_break: Duration::from_secs(5 * 60),
+            long_break: Duration::from_secs(15 * 60),
+            cycle: 4,
+        }
+    }
+}
+
+/// A phase ended and the timer moved on to `next`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finished {
+    pub phase: Phase,
+    pub next: Phase,
+}
+
+#[derive(Debug)]
+pub struct Timer {
+    settings: Settings,
+    phase: Phase,
+    remaining: f64,
+    running: bool,
+    work_done: u32,
+}
+
+impl Timer {
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            phase: Phase::Work,
+            remaining: settings.work.as_secs_f64(),
+            running: false,
+            work_done: 0,
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    pub fn work_done(&self) -> u32 {
+        self.work_done
+    }
+
+    /// Whole seconds left in the current phase, rounded up so it never shows 0
+    /// while time is left.
+    pub fn remaining_secs(&self) -> u32 {
+        self.remaining.ceil().max(0.0) as u32
+    }
+
+    pub fn progress(&self) -> f32 {
+        let total = self.length(self.phase).as_secs_f64();
+        (1.0 - self.remaining / total).clamp(0.0, 1.0) as f32
+    }
+
+    /// New lengths take effect at once for the current phase when it is
+    /// stopped, and from the next phase otherwise.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+        if !self.running {
+            self.reset();
+        }
+    }
+
+    pub fn start(&mut self) {
+        self.running = true;
+    }
+
+    pub fn pause(&mut self) {
+        self.running = false;
+    }
+
+    /// Puts the current phase back to its full length, stopped.
+    pub fn reset(&mut self) {
+        self.remaining = self.length(self.phase).as_secs_f64();
+        self.running = false;
+    }
+
+    /// Ends the current phase now and moves to the next one.
+    pub fn skip(&mut self) -> Finished {
+        self.advance()
+    }
+
+    /// Moves the clock on. Returns the change when a phase ends.
+    pub fn tick(&mut self, elapsed: Duration) -> Option<Finished> {
+        if !self.running {
+            return None;
+        }
+        self.remaining -= elapsed.as_secs_f64();
+        (self.remaining <= 0.0).then(|| self.advance())
+    }
+
+    fn advance(&mut self) -> Finished {
+        let finished = self.phase;
+        if finished == Phase::Work {
+            self.work_done += 1;
+        }
+        self.phase = match finished {
+            Phase::Work if self.work_done.is_multiple_of(self.settings.cycle.max(1)) => {
+                Phase::LongBreak
+            }
+            Phase::Work => Phase::ShortBreak,
+            Phase::ShortBreak | Phase::LongBreak => Phase::Work,
+        };
+        self.remaining = self.length(self.phase).as_secs_f64();
+        // Stop at each boundary so the person chooses when the next phase starts.
+        self.running = false;
+        Finished {
+            phase: finished,
+            next: self.phase,
+        }
+    }
+
+    fn length(&self, phase: Phase) -> Duration {
+        match phase {
+            Phase::Work => self.settings.work,
+            Phase::ShortBreak => self.settings.short_break,
+            Phase::LongBreak => self.settings.long_break,
+        }
+    }
+}
+
+/// A finished work phase, for the stats.
+pub fn record_work(db: &Db, finished_at: NaiveDateTime, seconds: u32, subject: &str) -> Result<()> {
+    db.conn().execute(
+        "INSERT INTO pomodoro_sessions (finished_at, seconds, subject) VALUES (?1, ?2, ?3)",
+        params![format_datetime(finished_at), seconds, subject],
+    )?;
+    Ok(())
+}
+
+/// Minutes of finished work per subject since `since`, most first.
+pub fn minutes_by_subject(db: &Db, since: NaiveDateTime) -> Result<Vec<(String, u32)>> {
+    let mut stmt = db.conn().prepare(
+        "SELECT subject, SUM(seconds) FROM pomodoro_sessions
+         WHERE finished_at >= ?1 GROUP BY subject ORDER BY SUM(seconds) DESC",
+    )?;
+    let rows = stmt.query_map([format_datetime(since)], |row| {
+        let seconds: i64 = row.get(1)?;
+        Ok((row.get::<_, String>(0)?, (seconds / 60) as u32))
+    })?;
+    rows.collect()
+}
+
+/// Minutes of finished work today, local time.
+pub fn minutes_today(db: &Db) -> Result<u32> {
+    let midnight = Local::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .unwrap_or_default();
+    let rows = minutes_by_subject(db, midnight)?;
+    Ok(rows.iter().map(|(_, minutes)| minutes).sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn short() -> Settings {
+        Settings {
+            work: Duration::from_secs(10),
+            short_break: Duration::from_secs(3),
+            long_break: Duration::from_secs(7),
+            cycle: 2,
+        }
+    }
+
+    #[test]
+    fn does_nothing_until_started() {
+        let mut timer = Timer::new(short());
+        assert_eq!(timer.tick(Duration::from_secs(30)), None);
+        assert_eq!(timer.remaining_secs(), 10);
+    }
+
+    #[test]
+    fn work_then_short_break_then_long_break_every_cycle() {
+        let mut timer = Timer::new(short());
+        timer.start();
+        assert_eq!(
+            timer.tick(Duration::from_secs(10)),
+            Some(Finished {
+                phase: Phase::Work,
+                next: Phase::ShortBreak
+            })
+        );
+        assert!(!timer.running(), "a boundary stops the timer");
+
+        timer.start();
+        assert_eq!(
+            timer.tick(Duration::from_secs(3)),
+            Some(Finished {
+                phase: Phase::ShortBreak,
+                next: Phase::Work
+            })
+        );
+
+        timer.start();
+        assert_eq!(
+            timer.tick(Duration::from_secs(10)),
+            Some(Finished {
+                phase: Phase::Work,
+                next: Phase::LongBreak
+            })
+        );
+        assert_eq!(timer.work_done(), 2);
+    }
+
+    #[test]
+    fn remaining_rounds_up_so_it_never_shows_zero_early() {
+        let mut timer = Timer::new(short());
+        timer.start();
+        timer.tick(Duration::from_millis(9_400));
+        assert_eq!(timer.remaining_secs(), 1);
+    }
+
+    #[test]
+    fn skip_and_reset() {
+        let mut timer = Timer::new(short());
+        timer.start();
+        timer.tick(Duration::from_secs(4));
+        timer.reset();
+        assert_eq!(timer.remaining_secs(), 10);
+        assert!(!timer.running());
+
+        let finished = timer.skip();
+        assert_eq!(finished.next, Phase::ShortBreak);
+        assert_eq!(timer.work_done(), 1);
+    }
+
+    #[test]
+    fn progress_runs_from_zero_to_one() {
+        let mut timer = Timer::new(short());
+        assert_eq!(timer.progress(), 0.0);
+        timer.start();
+        timer.tick(Duration::from_secs(5));
+        assert!((timer.progress() - 0.5).abs() < 1e-6);
+    }
+}
