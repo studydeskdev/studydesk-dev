@@ -36,6 +36,8 @@ pub const MIN_SLOT: ChronoDuration = ChronoDuration::minutes(30);
 /// A booking takes at most this many hours, however long the free slot is.
 pub const MAX_BOOKING_HOURS: i64 = 2;
 const LOOKAHEAD_DAYS: i64 = 14;
+/// How often the group list is re-read, so new invitations show up on their own.
+const GROUP_REFRESH_EVERY: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -150,6 +152,7 @@ pub struct AppState {
     pub google_view: GoogleView,
     pub google_configured: bool,
     pub last_publish: Option<Instant>,
+    pub last_group_refresh: Instant,
     pub day_hours: (u32, u32),
     pub toast: Option<String>,
     pub cache: Cache,
@@ -199,6 +202,7 @@ impl AppState {
             },
             google_configured,
             last_publish: None,
+            last_group_refresh: Instant::now(),
             day_hours,
             toast: None,
             cache: Cache {
@@ -231,6 +235,18 @@ impl AppState {
         self.ensure_overlay();
         self.remind_classes();
         self.auto_publish();
+        self.refresh_groups();
+    }
+
+    fn refresh_groups(&mut self) {
+        if self.google_view.email.is_none()
+            || self.google_view.busy
+            || self.last_group_refresh.elapsed() < GROUP_REFRESH_EVERY
+        {
+            return;
+        }
+        self.last_group_refresh = Instant::now();
+        self.send_google(Job::LoadGroups);
     }
 
     fn phase_finished(&mut self, finished: Finished) {

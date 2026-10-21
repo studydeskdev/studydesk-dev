@@ -63,13 +63,12 @@ impl Group {
                     "No group yet",
                     "Create one and invite the people you study with. You will see when everyone is free.",
                 );
+                ui.add_space(8.0);
                 ui.vertical_centered(|ui| {
-                    if ui.add(widgets::primary("Create a group")).clicked() {
-                        self.create_open = true;
-                    }
+                    ui.set_max_width(420.0);
+                    self.create_fields(ui, app);
                 });
             });
-            self.create_window(ui, app);
             return;
         }
 
@@ -327,49 +326,45 @@ impl Group {
 
     fn create_window(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         let mut open = self.create_open;
-        let mut create = false;
         kit::form_window("New group")
             .open(&mut open)
-            .show(ui.ctx(), |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_name)
-                        .hint_text("Group name")
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.invite)
-                        .hint_text("Emails to invite, separated by commas")
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(6.0);
-                ui.label(
-                    theme::muted(
-                        "Each person needs a Google account. Invites are added as editors.",
-                    )
-                    .size(12.0),
-                );
-                ui.add_space(14.0);
-                let name = self.new_name.trim().to_string();
-                let ready = !name.is_empty() && !app.google_view.busy;
-                if ui
-                    .add_enabled(ready, widgets::primary("Create group"))
-                    .clicked()
-                {
-                    create = true;
-                }
-            });
+            .show(ui.ctx(), |ui| self.create_fields(ui, app));
         self.create_open = open;
+    }
 
-        if create {
+    /// The name and invite fields, with the button that creates the shared
+    /// calendar and invites everyone in one step.
+    fn create_fields(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.new_name)
+                .hint_text("Name your shared calendar, e.g. Algebra crew")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.invite)
+                .hint_text("Friends' Google emails, separated by commas")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            theme::muted(
+                "Everyone you invite gets access to the calendar, and it shows up in their Studydesk once they sign in.",
+            )
+            .size(12.0),
+        );
+        ui.add_space(14.0);
+        let name = self.new_name.trim().to_string();
+        let ready = !name.is_empty() && !app.google_view.busy;
+        if ui
+            .add_enabled(ready, widgets::primary("Create shared calendar"))
+            .clicked()
+        {
             let invite = parse_emails(&self.invite);
-            let name = std::mem::take(&mut self.new_name);
+            self.new_name.clear();
             self.invite.clear();
             self.create_open = false;
-            app.send_google(Job::CreateGroup {
-                name: name.trim().to_string(),
-                invite,
-            });
+            app.send_google(Job::CreateGroup { name, invite });
         }
     }
 }
