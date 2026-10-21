@@ -29,6 +29,9 @@ impl Settings {
                         .add_enabled(!app.google_view.busy, widgets::primary("Connect Google"))
                         .clicked()
                     {
+                        app.google_view.status =
+                            "Finish signing in to Google in your web browser. This window will update when you're done."
+                                .into();
                         app.send_google(Job::SignIn);
                     }
                 });

@@ -468,14 +468,32 @@ impl AppState {
     }
 
     /// Busy blocks from the local schedule for the publishing window.
-    pub fn schedule_busy(&self) -> Vec<Interval> {
+    /// Classes and exams for the publishing window, each with its name.
+    pub fn schedule_labelled(&self) -> Vec<(Interval, String)> {
         let today = Local::now().date_naive();
-        schedule::busy_intervals(
-            &self.cache.classes,
-            &self.cache.one_offs,
-            today,
-            sync::WINDOW_DAYS,
-        )
+        let mut items = Vec::new();
+        for offset in 0..sync::WINDOW_DAYS {
+            let day = today + ChronoDuration::days(offset);
+            let weekday = day.weekday().num_days_from_monday() as u8;
+            for class in self
+                .cache
+                .classes
+                .iter()
+                .filter(|class| class.weekday == weekday)
+            {
+                if let Some(interval) =
+                    Interval::new(day.and_time(class.start), day.and_time(class.end))
+                {
+                    items.push((interval, class.title.clone()));
+                }
+            }
+        }
+        for item in self.cache.one_offs.iter().filter(|item| !item.done) {
+            if let Some(interval) = Interval::new(item.start, item.end) {
+                items.push((interval, item.title.clone()));
+            }
+        }
+        items
     }
 
     /// Publishes the schedule and the primary calendar to the selected group.
@@ -483,11 +501,11 @@ impl AppState {
         let Some(calendar_id) = self.google_view.selected.clone() else {
             return;
         };
-        let schedule_busy = self.schedule_busy();
+        let schedule = self.schedule_labelled();
         self.last_publish = Some(Instant::now());
         self.send_google(Job::Publish {
             calendar_id,
-            schedule_busy,
+            schedule,
         });
     }
 
@@ -605,22 +623,30 @@ fn build_overlay(
         .collect();
 
     let blocks = data
-        .members
+        .snapshot
+        .blocks
         .iter()
-        .enumerate()
-        .flat_map(|(index, email)| {
-            let colour = theme::PALETTE[index % theme::PALETTE.len()];
-            let label = email.split('@').next().unwrap_or(email).to_string();
-            data.snapshot
-                .busy
-                .get(email)
-                .into_iter()
-                .flatten()
-                .map(move |interval| Block {
-                    interval: *interval,
-                    colour,
-                    label: label.clone(),
-                })
+        .map(|shared| {
+            let index = data
+                .members
+                .iter()
+                .position(|email| *email == shared.owner)
+                .unwrap_or(0);
+            let title = if shared.title.is_empty() {
+                shared
+                    .owner
+                    .split('@')
+                    .next()
+                    .unwrap_or(&shared.owner)
+                    .to_string()
+            } else {
+                shared.title.clone()
+            };
+            Block {
+                interval: shared.interval,
+                colour: theme::PALETTE[index % theme::PALETTE.len()],
+                label: title,
+            }
         })
         .collect();
 

@@ -25,7 +25,7 @@ pub enum Job {
     },
     Publish {
         calendar_id: String,
-        schedule_busy: Vec<Interval>,
+        schedule: Vec<(Interval, String)>,
     },
     Book {
         calendar_id: String,
@@ -178,14 +178,19 @@ impl Worker {
             }
             Job::Publish {
                 calendar_id,
-                schedule_busy,
+                schedule,
             } => {
                 let now = chrono::Local::now().naive_local();
                 let me = self.email.clone().unwrap_or_default();
                 let session = self.session()?;
-                let mut busy = schedule_busy;
-                busy.extend(sync::primary_busy(session, now)?);
-                let blocks = sync::publish_busy(session, &calendar_id, &me, &merge(busy), now)?;
+                // Classes and exams keep their names; other calendar time is just "Busy".
+                let mut items = schedule;
+                items.extend(
+                    merge(sync::primary_busy(session, now)?)
+                        .into_iter()
+                        .map(|interval| (interval, String::new())),
+                );
+                let blocks = sync::publish_busy(session, &calendar_id, &me, &items, now)?;
                 Ok(Reply::Published {
                     calendar_id,
                     blocks,

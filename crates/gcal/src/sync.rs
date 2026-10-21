@@ -38,7 +38,16 @@ pub struct SharedSession {
 pub struct Snapshot {
     /// Busy times per member email, sessions included.
     pub busy: BTreeMap<String, Vec<Interval>>,
+    /// Each member's classes and exams with their titles, for the shared week.
+    pub blocks: Vec<SharedBlock>,
     pub sessions: Vec<SharedSession>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SharedBlock {
+    pub owner: String,
+    pub title: String,
+    pub interval: Interval,
 }
 
 /// The window the group is looked at and published for, starting now.
@@ -89,7 +98,7 @@ pub fn publish_busy(
     session: &mut Session,
     calendar_id: &str,
     me: &str,
-    busy: &[Interval],
+    items: &[(Interval, String)],
     now: NaiveDateTime,
 ) -> Result<usize> {
     let (from, to) = window(now);
@@ -107,7 +116,7 @@ pub fn publish_busy(
     }
 
     let mut published = 0;
-    for block in merge(busy.to_vec()) {
+    for (block, title) in items {
         let (Some(start), Some(end)) = (to_fixed(block.start), to_fixed(block.end)) else {
             continue;
         };
@@ -115,7 +124,12 @@ pub fn publish_busy(
             (OWNER_KEY.to_string(), me.to_lowercase()),
             (KIND_KEY.to_string(), BUSY_KIND.to_string()),
         ]);
-        session.insert_event(calendar_id, "Busy", start, end, props)?;
+        let summary = if title.is_empty() {
+            "Busy"
+        } else {
+            title.as_str()
+        };
+        session.insert_event(calendar_id, summary, start, end, props)?;
         published += 1;
     }
     Ok(published)
@@ -160,7 +174,14 @@ pub fn fetch(
         };
         let owner = owner_of(event);
         match kind_of(event) {
-            BUSY_KIND => snapshot.busy.entry(owner).or_default().push(interval),
+            BUSY_KIND => {
+                snapshot.blocks.push(SharedBlock {
+                    owner: owner.clone(),
+                    title: event.summary.clone(),
+                    interval,
+                });
+                snapshot.busy.entry(owner).or_default().push(interval);
+            }
             _ => snapshot.sessions.push(SharedSession {
                 title: event.summary.clone(),
                 owner,
