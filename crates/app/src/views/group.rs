@@ -10,6 +10,7 @@ use crate::widgets;
 
 #[derive(Default)]
 pub struct Group {
+    invite_text: String,
     create_open: bool,
     new_name: String,
     invite: String,
@@ -155,6 +156,8 @@ impl Group {
             });
         });
 
+        ui.add_space(kit::GAP);
+        self.invite_card(ui, app);
         self.create_window(ui, app);
     }
 
@@ -175,6 +178,42 @@ impl Group {
                 ui.add_space(8.0);
                 ui.vertical_centered(|ui| ui.label(theme::muted(app.google_view.status.as_str())));
             }
+        });
+    }
+
+    fn invite_card(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
+        let Some(calendar_id) = app.google_view.selected.clone() else {
+            return;
+        };
+        kit::card(ui, |ui| {
+            kit::section(ui, "Invite people");
+            ui.label(
+                theme::muted(
+                    "Type their Google email addresses, separated by commas. They will get access \
+                     to this group's calendar, and the group appears for them once they sign in to Studydesk.",
+                )
+                .size(12.5),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.invite_text)
+                        .hint_text("friend@gmail.com, classmate@gmail.com")
+                        .desired_width(ui.available_width() - 130.0),
+                );
+                let emails = parse_emails(&self.invite_text);
+                let ready = !emails.is_empty() && !app.google_view.busy;
+                if ui
+                    .add_enabled(ready, widgets::primary("Send invites"))
+                    .clicked()
+                {
+                    self.invite_text.clear();
+                    app.send_google(Job::Invite {
+                        calendar_id,
+                        emails,
+                    });
+                }
+            });
         });
     }
 
@@ -323,12 +362,7 @@ impl Group {
         self.create_open = open;
 
         if create {
-            let invite: Vec<String> = self
-                .invite
-                .split(',')
-                .map(|email| email.trim().to_lowercase())
-                .filter(|email| email.contains('@'))
-                .collect();
+            let invite = parse_emails(&self.invite);
             let name = std::mem::take(&mut self.new_name);
             self.invite.clear();
             self.create_open = false;
@@ -338,6 +372,15 @@ impl Group {
             });
         }
     }
+}
+
+/// Splits a comma-separated list into lowercase email addresses, dropping
+/// anything that does not contain an '@'.
+fn parse_emails(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|email| email.trim().to_lowercase())
+        .filter(|email| email.contains('@'))
+        .collect()
 }
 
 fn short_name(email: &str) -> String {

@@ -413,6 +413,13 @@ impl AppState {
                 self.google_view.status = format!("Published {blocks} busy blocks");
                 self.send_google(Job::Load { calendar_id });
             }
+            Reply::Invited { calendar_id, count } => {
+                self.google_view.status = format!(
+                    "Invited {count} {}. They will see the group once they sign in to Studydesk with that Google account.",
+                    if count == 1 { "person" } else { "people" }
+                );
+                self.send_google(Job::Load { calendar_id });
+            }
             Reply::Booked { calendar_id } => {
                 self.google_view.status = "Session booked".into();
                 self.send_google(Job::Load { calendar_id });

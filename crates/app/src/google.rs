@@ -32,6 +32,10 @@ pub enum Job {
         title: String,
         interval: Interval,
     },
+    Invite {
+        calendar_id: String,
+        emails: Vec<String>,
+    },
 }
 
 pub enum Reply {
@@ -48,6 +52,10 @@ pub enum Reply {
     Published {
         calendar_id: String,
         blocks: usize,
+    },
+    Invited {
+        calendar_id: String,
+        count: usize,
     },
     Booked {
         calendar_id: String,
@@ -139,6 +147,19 @@ impl Worker {
             Job::LoadGroups => {
                 let groups = sync::list_groups(self.session()?)?;
                 Ok(Reply::Groups(groups))
+            }
+            Job::Invite {
+                calendar_id,
+                emails,
+            } => {
+                let session = self.session()?;
+                for email in &emails {
+                    session.share_with(&calendar_id, email)?;
+                }
+                Ok(Reply::Invited {
+                    calendar_id,
+                    count: emails.len(),
+                })
             }
             Job::CreateGroup { name, invite } => {
                 sync::create_group(self.session()?, &name, &invite)?;
