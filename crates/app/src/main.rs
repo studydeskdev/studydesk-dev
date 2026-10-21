@@ -99,6 +99,24 @@ fn main() -> eframe::Result {
 
 /// Reads the OAuth client from `google.json`: `{"client_id": ..., "client_secret": ...}`.
 fn load_google_client(path: &Path) -> Option<OAuthClient> {
+    // A google.json file wins, so developers can use their own client.
+    if let Some(client) = read_google_json(path) {
+        return Some(client);
+    }
+    // Otherwise use the client built into the release, from CI secrets.
+    match (EMBEDDED_CLIENT_ID, EMBEDDED_CLIENT_SECRET) {
+        (Some(id), Some(secret)) => Some(OAuthClient {
+            id: id.to_string(),
+            secret: secret.to_string(),
+        }),
+        _ => None,
+    }
+}
+
+const EMBEDDED_CLIENT_ID: Option<&str> = option_env!("STUDYDESK_GOOGLE_CLIENT_ID");
+const EMBEDDED_CLIENT_SECRET: Option<&str> = option_env!("STUDYDESK_GOOGLE_CLIENT_SECRET");
+
+fn read_google_json(path: &Path) -> Option<OAuthClient> {
     let text = std::fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     Some(OAuthClient {
