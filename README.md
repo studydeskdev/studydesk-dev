@@ -1,6 +1,6 @@
 # Studydesk
 
-**Download:** [Windows (.zip)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-windows-x86_64.zip) · [Linux (.tar.gz)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-linux-x86_64.tar.gz) · [Download page](docs/index.html)
+**Download:** [Windows (.exe)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-windows-x86_64.exe) · [Linux (.tar.gz)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-linux-x86_64.tar.gz) · [Download page](docs/index.html)
 
 Every tagged release (`v*`) builds both downloads automatically on GitHub.
 
@@ -44,7 +44,7 @@ Do not commit `google.json`. The `.gitignore` excludes it.
 
 ## Packaging
 
-CI (`.github/workflows/ci.yml`) runs format, clippy and tests on Linux and Windows, then uploads a Linux `.tar.gz` (binary, `.desktop` entry and icon) and a Windows `.zip`.
+CI (`.github/workflows/ci.yml`) runs format, clippy and tests on Linux and Windows, then uploads a Linux `.tar.gz` (binary, `.desktop` entry and icon) and a Windows `.exe`.
 
 ## Layout
 

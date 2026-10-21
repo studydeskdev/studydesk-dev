@@ -18,7 +18,3 @@ codegen-units = 1
 lto = "thin"
 strip = "symbols"
 panic = "abort"
-
-# Keep the app's own code easy to debug, but let the UI and SQLite run fast.
-[profile.dev.package."*"]
-opt-level = 2

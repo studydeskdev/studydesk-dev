@@ -55,12 +55,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item target/release/studydesk.exe out/
-          Compress-Archive -Path out/studydesk.exe -DestinationPath "${{ matrix.artifact }}.zip"
+          Copy-Item target/release/studydesk.exe "out/${{ matrix.artifact }}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.*
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            out/${{ matrix.artifact }}.exe
 
   release:
     needs: package
