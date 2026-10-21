@@ -1,0 +1,3 @@
+/target
+*.sqlite
+client_secret*.json

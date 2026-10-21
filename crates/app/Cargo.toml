@@ -1,0 +1,13 @@
+[package]
+name = "app"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+core = { path = "../core" }
+gcal = { path = "../gcal" }
+eframe.workspace = true
+egui.workspace = true
+fastframe-fonts.workspace = true
+fastframe-text.workspace = true
