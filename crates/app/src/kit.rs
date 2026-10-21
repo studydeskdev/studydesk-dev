@@ -94,7 +94,6 @@ pub fn divider(ui: &mut Ui) {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    Plus,
     Close,
     Pencil,
     Left,
@@ -126,10 +125,6 @@ fn draw_icon(ui: &Ui, c: egui::Pos2, icon: Icon, colour: Color32) {
     let painter = ui.painter();
     let s = 5.0;
     match icon {
-        Icon::Plus => {
-            painter.line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], stroke);
-            painter.line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], stroke);
-        }
         Icon::Close => {
             painter.line_segment([c - vec2(s, s), c + vec2(s, s)], stroke);
             painter.line_segment([c - vec2(s, -s), c + vec2(s, -s)], stroke);

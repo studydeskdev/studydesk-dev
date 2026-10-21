@@ -1,5 +1,5 @@
 //! A week grid drawn with the painter: one column per day, blocks placed by
-//! their times. Used by the personal schedule and the group overlay.
+//! their times. Used by the schedule.
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};

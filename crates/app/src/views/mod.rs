@@ -1,4 +1,3 @@
-pub mod group;
 pub mod notes;
 pub mod pomodoro;
 pub mod schedule;

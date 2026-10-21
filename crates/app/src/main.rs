@@ -1,7 +1,6 @@
 //! Studydesk: a shared availability calendar for study groups, plus the
 //! personal tools a student uses every day.
 
-mod google;
 mod kit;
 mod motion;
 mod platform;
@@ -12,20 +11,21 @@ mod views;
 mod widgets;
 mod window;
 
-use std::path::Path;
-
 use fastframe_dirs::App as DirsApp;
 use fastframe_fonts::FontSetup;
 use fastframe_instance::{Claim, Slot};
 use fastframe_shell::{Shell, Waker};
-use gcal::auth::Client as OAuthClient;
 use studydesk_core::Db;
 
 const APP_ID: &str = "dev.studydesk.Studydesk";
 const DIRS: DirsApp = DirsApp::new("studydesk", "dev", "studydesk", "Studydesk");
 
 fn main() -> eframe::Result {
-    env_logger::init();
+    // Show the Google sign-in steps in the terminal, so problems are visible.
+    env_logger::Builder::new()
+        .filter_level(log::LevelFilter::Info)
+        .parse_default_env()
+        .init();
 
     let found = DIRS.discover(|_, _| Ok(()));
     let Some(dirs) = found.dirs else {
@@ -63,8 +63,8 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     };
-    let client = load_google_client(&dirs.config.join("google.json"));
-    let state = match state::AppState::new(db, dirs, inbox, waker.clone(), client) {
+    let tray = platform::spawn_tray(waker.clone());
+    let state = match state::AppState::new(db, dirs, inbox, tray) {
         Ok(state) => state,
         Err(error) => {
             eprintln!("Could not load Studydesk's data: {error}");
@@ -95,32 +95,4 @@ fn main() -> eframe::Result {
         )
     })?;
     Ok(())
-}
-
-/// Reads the OAuth client from `google.json`: `{"client_id": ..., "client_secret": ...}`.
-fn load_google_client(path: &Path) -> Option<OAuthClient> {
-    // A google.json file wins, so developers can use their own client.
-    if let Some(client) = read_google_json(path) {
-        return Some(client);
-    }
-    // Otherwise use the client built into the release, from CI secrets.
-    match (EMBEDDED_CLIENT_ID, EMBEDDED_CLIENT_SECRET) {
-        (Some(id), Some(secret)) => Some(OAuthClient {
-            id: id.to_string(),
-            secret: secret.to_string(),
-        }),
-        _ => None,
-    }
-}
-
-const EMBEDDED_CLIENT_ID: Option<&str> = option_env!("STUDYDESK_GOOGLE_CLIENT_ID");
-const EMBEDDED_CLIENT_SECRET: Option<&str> = option_env!("STUDYDESK_GOOGLE_CLIENT_SECRET");
-
-fn read_google_json(path: &Path) -> Option<OAuthClient> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some(OAuthClient {
-        id: value["client_id"].as_str()?.to_string(),
-        secret: value["client_secret"].as_str()?.to_string(),
-    })
 }

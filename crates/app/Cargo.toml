@@ -6,7 +6,6 @@ rust-version.workspace = true
 
 [dependencies]
 studydesk-core = { path = "../core" }
-gcal = { version = "0.1.0", path = "../gcal" }
 eframe.workspace = true
 egui.workspace = true
 fastframe-fonts.workspace = true
@@ -19,6 +18,5 @@ fastframe-notifications = { git = "https://github.com/crmne/fastframe", tag = "v
 egui_plot = "0.37"
 egui_commonmark = "0.25"
 env_logger = "0.11"
-serde_json = "1"
 chrono = "0.4"
 log = "0.4"

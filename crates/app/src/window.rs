@@ -11,7 +11,7 @@ use crate::motion::{self, ease_out_back};
 use crate::state::{AppState, Tab};
 use crate::tabs::{self, Tab as TabItem};
 use crate::theme;
-use crate::views::{group, notes, pomodoro, schedule, settings, spending};
+use crate::views::{notes, pomodoro, schedule, settings, spending};
 
 const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(250);
 const PAGE_IN: f32 = 0.55;
@@ -23,7 +23,6 @@ struct Views {
     pomodoro: pomodoro::Pomodoro,
     schedule: schedule::Schedule,
     spending: spending::Spending,
-    group: group::Group,
     settings: settings::Settings,
 }
 
@@ -65,7 +64,7 @@ impl eframe::App for Window {
         if app.take_show() {
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
-        if app.timer.running() || app.google_view.busy || views.notes.is_dirty() {
+        if app.timer.running() || views.notes.is_dirty() {
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
 
@@ -144,7 +143,6 @@ impl eframe::App for Window {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| match app.tab {
-                            Tab::Groups => views.group.show(ui, app),
                             Tab::Schedule => views.schedule.show(ui, app),
                             Tab::Pomodoro => views.pomodoro.show(ui, app),
                             Tab::Spending => views.spending.show(ui, app),

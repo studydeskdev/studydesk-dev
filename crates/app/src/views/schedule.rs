@@ -216,7 +216,6 @@ impl Schedule {
                     match schedule::save_one_off(&app.db, &mut item) {
                         Ok(()) => {
                             app.reload_schedule();
-                            app.publish_soon();
                         }
                         Err(error) => self.error = Some(format!("Could not save: {error}")),
                     }
@@ -229,7 +228,6 @@ impl Schedule {
         match schedule::delete_class(&app.db, id) {
             Ok(()) => {
                 app.reload_schedule();
-                app.publish_soon();
             }
             Err(error) => self.error = Some(format!("Could not delete: {error}")),
         }
@@ -239,7 +237,6 @@ impl Schedule {
         match schedule::delete_one_off(&app.db, id) {
             Ok(()) => {
                 app.reload_schedule();
-                app.publish_soon();
             }
             Err(error) => self.error = Some(format!("Could not delete: {error}")),
         }
@@ -369,7 +366,6 @@ impl Schedule {
                 self.error = None;
                 self.class_open = false;
                 app.reload_schedule();
-                app.publish_soon();
             }
             Err(error) => self.error = Some(format!("Could not save: {error}")),
         }
@@ -397,7 +393,6 @@ impl Schedule {
                 self.error = None;
                 self.exam_open = false;
                 app.reload_schedule();
-                app.publish_soon();
             }
             Err(error) => self.error = Some(format!("Could not save: {error}")),
         }
