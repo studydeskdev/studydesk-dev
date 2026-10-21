@@ -1,4 +1,4 @@
-use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use egui::vec2;
 use studydesk_core::availability::Interval;
 use studydesk_core::schedule::{self, Class, OneOff};
@@ -438,6 +438,21 @@ impl Schedule {
         }
 
         kit::section(ui, "This week");
-        week::draw(ui, monday, 7, app.day_hours, &blocks, &[], 420.0);
+        // Always show every class, whatever the group's working hours are.
+        let hours = schedule_hours(&app.cache.classes);
+        week::draw(ui, monday, 7, hours, &blocks, &[], 420.0);
     }
+}
+
+/// The hours the week grid covers: at least 07:00 to 23:00, stretched to
+/// include every class.
+fn schedule_hours(classes: &[Class]) -> (u32, u32) {
+    let mut first = 7;
+    let mut last = 23;
+    for class in classes {
+        first = first.min(class.start.hour());
+        let end = class.end.hour() + u32::from(class.end.minute() > 0);
+        last = last.max(end.min(23));
+    }
+    (first, last.max(first + 1))
 }
