@@ -1,6 +1,6 @@
 # Studydesk
 
-**Download:** [Windows (.zip)](https://github.com/markokolakbeep/studydesk-dev/releases/latest/download/studydesk-windows-x86_64.zip) · [Linux (.tar.gz)](https://github.com/markokolakbeep/studydesk-dev/releases/latest/download/studydesk-linux-x86_64.tar.gz) · [Download page](docs/index.html)
+**Download:** [Windows (.zip)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-windows-x86_64.zip) · [Linux (.tar.gz)](https://github.com/studydeskdev/studydesk-dev/releases/latest/download/studydesk-linux-x86_64.tar.gz) · [Download page](docs/index.html)
 
 Every tagged release (`v*`) builds both downloads automatically on GitHub.
 
