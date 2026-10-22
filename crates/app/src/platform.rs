@@ -34,6 +34,7 @@ pub fn spawn_tray(waker: Waker) -> Option<Tray> {
         themed_icon: false,
         menu: vec![
             MenuItem::action("show", "Show Studydesk"),
+            MenuItem::action("focus", "Start focus"),
             MenuItem::Separator,
             MenuItem::action("quit", "Quit"),
         ],

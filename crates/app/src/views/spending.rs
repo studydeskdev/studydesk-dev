@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{Datelike, Local, NaiveDate};
 use egui::{Align, Id, Layout};
+use studydesk_core::settings;
 use studydesk_core::spending::{self, Entry, Total};
 
 use crate::kit::{self, Icon};
@@ -9,15 +10,23 @@ use crate::state::AppState;
 use crate::theme;
 use crate::widgets;
 
+/// The setting that remembers the category of the last expense added.
+const LAST_CATEGORY: &str = "spending.last_category";
+
 pub struct Spending {
     expense_open: bool,
     categories_open: bool,
+    /// The expense being edited, or `None` for a new one.
+    editing: Option<i64>,
     amount: String,
     category_id: Option<i64>,
     note: String,
-    day: String,
+    day: NaiveDate,
     category_name: String,
     budget_inputs: HashMap<i64, String>,
+    /// A category waiting for the person to confirm its deletion: its id,
+    /// name and how many expenses go with it.
+    pending_delete: Option<(i64, String, i64)>,
     error: Option<String>,
 }
 
@@ -26,12 +35,14 @@ impl Default for Spending {
         Self {
             expense_open: false,
             categories_open: false,
+            editing: None,
             amount: String::new(),
             category_id: None,
             note: String::new(),
-            day: Local::now().date_naive().format("%Y-%m-%d").to_string(),
+            day: Local::now().date_naive(),
             category_name: String::new(),
             budget_inputs: HashMap::new(),
+            pending_delete: None,
             error: None,
         }
     }
@@ -44,7 +55,7 @@ impl Spending {
 
         kit::page(ui, "Spending", &first.format("%B %Y").to_string(), |ui| {
             if ui.add(widgets::primary("Add expense")).clicked() {
-                self.open_expense();
+                self.open_expense(app);
             }
             if ui.add(widgets::secondary("Categories")).clicked() {
                 self.categories_open = true;
@@ -75,6 +86,7 @@ impl Spending {
 
         self.expense_window(ui, app);
         self.categories_window(ui, app);
+        self.confirm_delete(ui.ctx(), app);
     }
 
     fn month_nav(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
@@ -236,6 +248,9 @@ impl Spending {
                             {
                                 self.delete_entry(app, id);
                             }
+                            if kit::icon_button(ui, Icon::Pencil, "Edit").clicked() {
+                                self.edit_expense(&entry);
+                            }
                             ui.label(
                                 egui::RichText::new(spending::format_cents(entry.cents))
                                     .font(theme::mono(13.5))
@@ -247,10 +262,25 @@ impl Spending {
             });
     }
 
-    pub fn open_expense(&mut self) {
+    /// Opens the form for a new expense, in the category used last.
+    pub fn open_expense(&mut self, app: &AppState) {
+        self.editing = None;
         self.amount.clear();
         self.note.clear();
-        self.day = Local::now().date_naive().format("%Y-%m-%d").to_string();
+        self.day = Local::now().date_naive();
+        if let Ok(Some(last)) = settings::get(&app.db, LAST_CATEGORY) {
+            self.category_id = last.parse().ok();
+        }
+        self.error = None;
+        self.expense_open = true;
+    }
+
+    fn edit_expense(&mut self, entry: &Entry) {
+        self.editing = entry.id;
+        self.amount = format!("{}.{:02}", entry.cents / 100, entry.cents % 100);
+        self.note = entry.note.clone();
+        self.day = entry.day;
+        self.category_id = Some(entry.category_id);
         self.error = None;
         self.expense_open = true;
     }
@@ -259,7 +289,12 @@ impl Spending {
         let mut open = self.expense_open;
         let mut save = false;
         let categories = app.cache.categories.clone();
-        if self.category_id.is_none() {
+        // Fall back to the first category when none is chosen, or the
+        // remembered one has since been deleted.
+        if !categories
+            .iter()
+            .any(|category| Some(category.id) == self.category_id)
+        {
             self.category_id = categories.first().map(|category| category.id);
         }
         let selected = categories
@@ -268,7 +303,12 @@ impl Spending {
             .map_or("Add a category first", |category| category.name.as_str())
             .to_string();
 
-        kit::form_window("New expense")
+        let title = if self.editing.is_some() {
+            "Edit expense"
+        } else {
+            "New expense"
+        };
+        kit::form_window(title)
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 ui.add(
@@ -293,7 +333,7 @@ impl Spending {
                         });
                 });
                 kit::setting(ui, "Date", |ui| {
-                    ui.add(kit::field(&mut self.day).desired_width(190.0));
+                    kit::date_field(ui, &mut self.day);
                 });
                 kit::setting(ui, "Note", |ui| {
                     ui.add(
@@ -304,18 +344,23 @@ impl Spending {
                 });
                 kit::form_error(ui, self.error.as_deref());
                 ui.add_space(14.0);
-                if ui.add(widgets::primary("Add expense")).clicked() {
+                let label = if self.editing.is_some() {
+                    "Save"
+                } else {
+                    "Add expense"
+                };
+                if ui.add(widgets::primary(label)).clicked() {
                     save = true;
                 }
             });
         self.expense_open = open;
 
         if save {
-            self.add_expense(app);
+            self.save_expense(app);
         }
     }
 
-    fn add_expense(&mut self, app: &mut AppState) {
+    fn save_expense(&mut self, app: &mut AppState) {
         let Some(cents) = spending::parse_amount(&self.amount) else {
             self.error = Some("The amount looks like 12.50".into());
             return;
@@ -324,12 +369,9 @@ impl Spending {
             self.error = Some("Add a category first".into());
             return;
         };
-        let Ok(day) = NaiveDate::parse_from_str(self.day.trim(), "%Y-%m-%d") else {
-            self.error = Some("The date looks like 2026-10-24".into());
-            return;
-        };
+        let day = self.day;
         let mut entry = Entry {
-            id: None,
+            id: self.editing,
             cents,
             category_id,
             note: self.note.trim().to_string(),
@@ -339,6 +381,10 @@ impl Spending {
             Ok(()) => {
                 self.error = None;
                 self.expense_open = false;
+                if let Err(error) = settings::set(&app.db, LAST_CATEGORY, &category_id.to_string())
+                {
+                    app.report("Could not save settings", error);
+                }
                 // Show the expense in its month, which may not be the one on screen.
                 app.set_month(day.year(), day.month());
             }
@@ -385,10 +431,10 @@ impl Spending {
                         self.set_budget(app, category.id, &input);
                     }
                     if delete {
-                        self.delete_category(app, category.id);
-                    } else {
-                        self.budget_inputs.insert(category.id, input);
+                        let count = spending::entry_count(&app.db, category.id).unwrap_or(0);
+                        self.pending_delete = Some((category.id, category.name.clone(), count));
                     }
+                    self.budget_inputs.insert(category.id, input);
                 }
 
                 ui.add_space(12.0);
@@ -437,10 +483,36 @@ impl Spending {
         }
     }
 
+    fn confirm_delete(&mut self, ctx: &egui::Context, app: &mut AppState) {
+        let Some((id, name, count)) = self.pending_delete.clone() else {
+            return;
+        };
+        let body = match count {
+            0 => "It has no expenses.".to_string(),
+            1 => "Its 1 expense is deleted with it.".to_string(),
+            count => format!("Its {count} expenses are deleted with it."),
+        };
+        match kit::confirm(
+            ctx,
+            Id::new("spending.confirm-delete"),
+            &format!("Delete {name}?"),
+            &body,
+            "Delete",
+        ) {
+            Some(true) => {
+                self.pending_delete = None;
+                self.delete_category(app, id);
+            }
+            Some(false) => self.pending_delete = None,
+            None => {}
+        }
+    }
+
     fn delete_category(&mut self, app: &mut AppState, id: i64) {
         match spending::delete_category(&app.db, id) {
             Ok(()) => {
                 self.category_id = None;
+                self.budget_inputs.remove(&id);
                 app.reload_spending();
             }
             Err(error) => self.error = Some(format!("Could not delete: {error}")),

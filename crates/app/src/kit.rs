@@ -2,6 +2,7 @@
 //! icon buttons, segmented controls, progress and empty states. Screens are
 //! made of these, so they all line up and move the same way.
 
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveTime, Timelike};
 use egui::{
     Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Response, Sense, Stroke, Ui, pos2, vec2,
 };
@@ -347,4 +348,225 @@ pub fn ratio(part: f64, whole: f64) -> f32 {
     } else {
         (part / whole) as f32
     }
+}
+
+// ----- dates, times and confirmation -----
+
+/// A field showing a date. Clicking it opens a month calendar; picking a day
+/// closes it. Returns true when the date changed.
+pub fn date_field(ui: &mut Ui, date: &mut NaiveDate) -> bool {
+    let response = field_button(ui, &date.format("%a %-d %b %Y").to_string(), 180.0);
+    let popup_id = egui::Popup::default_response_id(&response);
+    let mut changed = false;
+    egui::Popup::from_toggle_button_response(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            if calendar(ui, response.id, date) {
+                changed = true;
+                egui::Popup::close_id(ui.ctx(), popup_id);
+            }
+        });
+    changed
+}
+
+/// A field-shaped button with text in it, for pickers.
+fn field_button(ui: &mut Ui, text: &str, width: f32) -> Response {
+    let palette = theme::palette();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
+    let hover = motion::tween(
+        ui,
+        response.id.with("hover"),
+        f32::from(u8::from(response.hovered())),
+        0.12,
+        ease_out,
+    );
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(theme::RADIUS_SMALL),
+        palette.field,
+        Stroke::new(
+            1.0,
+            motion::mix(palette.outline, palette.ink_soft, 0.6 * hover),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.left_center() + vec2(10.0, 0.0),
+        Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(14.0),
+        palette.ink,
+    );
+    response
+}
+
+/// A month of days to pick from, with arrows to change month. Returns true
+/// when a day was picked.
+fn calendar(ui: &mut Ui, id: Id, date: &mut NaiveDate) -> bool {
+    const CELL: f32 = 34.0;
+    let palette = theme::palette();
+    let month_id = id.with("calendar-month");
+    let first_of = |day: NaiveDate| day.with_day(1).unwrap_or(day);
+    let mut month: NaiveDate = ui
+        .data(|data| data.get_temp(month_id))
+        .unwrap_or_else(|| first_of(*date));
+
+    ui.set_width(CELL * 7.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(month.format("%B %Y").to_string())
+                .font(theme::font(Weight::SemiBold, 14.0)),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if icon_button(ui, Icon::Right, "Next month").clicked() {
+                month = first_of(month + Duration::days(32));
+            }
+            if icon_button(ui, Icon::Left, "Previous month").clicked() {
+                month = first_of(month - Duration::days(1));
+            }
+        });
+    });
+    ui.data_mut(|data| data.insert_temp(month_id, month));
+
+    let (heading, _) = ui.allocate_exact_size(vec2(CELL * 7.0, 20.0), Sense::hover());
+    for (index, name) in ["M", "T", "W", "T", "F", "S", "S"].iter().enumerate() {
+        ui.painter().text(
+            pos2(
+                heading.left() + CELL * (index as f32 + 0.5),
+                heading.center().y,
+            ),
+            Align2::CENTER_CENTER,
+            *name,
+            theme::font(Weight::Medium, 11.0),
+            palette.ink_soft,
+        );
+    }
+
+    let today = Local::now().date_naive();
+    let lead = i64::from(month.weekday().num_days_from_monday());
+    let start = month - Duration::days(lead);
+    let (grid, _) = ui.allocate_exact_size(vec2(CELL * 7.0, CELL * 6.0), Sense::hover());
+    let mut picked = false;
+    for cell in 0..42 {
+        let day = start + Duration::days(cell);
+        let (row, column) = (cell / 7, cell % 7);
+        let rect = Rect::from_min_size(
+            pos2(
+                grid.left() + column as f32 * CELL,
+                grid.top() + row as f32 * CELL,
+            ),
+            vec2(CELL, CELL),
+        );
+        let response = ui.interact(rect, id.with(("calendar-day", cell)), Sense::click());
+        let selected = day == *date;
+        if selected {
+            ui.painter()
+                .circle_filled(rect.center(), CELL / 2.0 - 3.0, palette.accent);
+        } else if response.hovered() {
+            ui.painter()
+                .circle_filled(rect.center(), CELL / 2.0 - 3.0, theme::hover_fill());
+        }
+        let colour = if selected {
+            palette.on_accent
+        } else if day == today {
+            palette.accent
+        } else if day.month() != month.month() {
+            palette.ink_soft.gamma_multiply(0.5)
+        } else {
+            palette.ink
+        };
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            day.day().to_string(),
+            theme::font(Weight::Medium, 13.0),
+            colour,
+        );
+        if response.clicked() {
+            *date = day;
+            picked = true;
+        }
+    }
+    picked
+}
+
+/// Hours and minutes side by side, dragged or typed. Returns true when the
+/// time changed.
+pub fn time_field(ui: &mut Ui, time: &mut NaiveTime) -> bool {
+    let mut hour = time.hour();
+    let mut minute = time.minute();
+    let two_digits = |value: f64, _| format!("{:02}", value as u32);
+    // Always hours then minutes, even inside a right-to-left row.
+    let changed = ui
+        .allocate_ui_with_layout(
+            vec2(92.0, 34.0),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let hours = ui.add(
+                    egui::DragValue::new(&mut hour)
+                        .range(0..=23)
+                        .speed(0.1)
+                        .custom_formatter(two_digits),
+                );
+                ui.label(theme::muted(":"));
+                let minutes = ui.add(
+                    egui::DragValue::new(&mut minute)
+                        .range(0..=59)
+                        .speed(0.25)
+                        .custom_formatter(two_digits),
+                );
+                hours.changed() || minutes.changed()
+            },
+        )
+        .inner;
+    if changed && let Some(new) = NaiveTime::from_hms_opt(hour, minute, 0) {
+        *time = new;
+    }
+    changed
+}
+
+/// A centred dialog over a dimmed window that asks before something cannot
+/// be undone. `Some(true)` when confirmed, `Some(false)` when cancelled
+/// (also by Escape or clicking outside), `None` while it is still open.
+pub fn confirm(ctx: &egui::Context, id: Id, title: &str, body: &str, action: &str) -> Option<bool> {
+    let palette = theme::palette();
+    let mut choice = None;
+    let modal = egui::Modal::new(id)
+        .backdrop_color(Color32::from_black_alpha(if palette.dark {
+            140
+        } else {
+            70
+        }))
+        .frame(
+            egui::Frame::NONE
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.outline))
+                .corner_radius(theme::RADIUS)
+                .shadow(ctx.global_style().visuals.window_shadow)
+                .inner_margin(egui::Margin::same(24)),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.label(
+                egui::RichText::new(title)
+                    .font(theme::font(Weight::SemiBold, 16.0))
+                    .color(palette.ink),
+            );
+            ui.add_space(4.0);
+            ui.label(theme::muted(body));
+            ui.add_space(20.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(crate::widgets::danger(action)).clicked() {
+                    choice = Some(true);
+                }
+                if ui.add(crate::widgets::secondary("Cancel")).clicked() {
+                    choice = Some(false);
+                }
+            });
+        });
+    if choice.is_none() && modal.should_close() {
+        choice = Some(false);
+    }
+    choice
 }

@@ -111,6 +111,8 @@ pub struct Cache {
     pub entries: Vec<Entry>,
     pub totals: Vec<Total>,
     pub stats_day: Option<NaiveDate>,
+    /// Subjects to suggest on Focus: earlier sessions' and the classes'.
+    pub subjects: Vec<String>,
     pub today_minutes: Vec<(String, u32)>,
     pub week_minutes: Vec<(String, u32)>,
 }
@@ -129,10 +131,15 @@ pub struct AppState {
     pub timer: Timer,
     pub pomodoro: PomodoroSettings,
     pub subject: String,
+    /// Start the next phase as soon as one ends, instead of waiting.
+    pub auto_start: bool,
     pub last_tick: Instant,
     pub reminded: HashSet<(i64, NaiveDate)>,
     pub toast: Option<Toast>,
     pub cache: Cache,
+    /// What the tray's focus entry and tooltip say now, to update them only
+    /// when that changes.
+    tray_shown: (String, String),
 }
 
 impl AppState {
@@ -149,6 +156,8 @@ impl AppState {
             .as_deref()
             .and_then(Tab::from_id)
             .unwrap_or(Tab::Pomodoro);
+        let subject = settings::get(&db, "focus.subject")?.unwrap_or_default();
+        let auto_start = settings::get(&db, "focus.auto_start")?.as_deref() == Some("1");
         let mut state = Self {
             db,
             dirs,
@@ -162,10 +171,12 @@ impl AppState {
             hide_requested: false,
             timer: Timer::new(pomodoro),
             pomodoro,
-            subject: String::new(),
+            subject,
+            auto_start,
             last_tick: Instant::now(),
             reminded: HashSet::new(),
             toast: None,
+            tray_shown: (String::new(), String::new()),
             cache: Cache {
                 month: current_month(),
                 ..Cache::default()
@@ -192,10 +203,14 @@ impl AppState {
         }
         self.handle_inbox();
         self.handle_tray();
+        self.update_tray();
         self.remind_classes();
     }
 
     fn phase_finished(&mut self, finished: Finished) {
+        if self.auto_start {
+            self.timer.start();
+        }
         match finished.phase {
             Phase::Work => {
                 self.record_focus(finished.seconds);
@@ -204,6 +219,30 @@ impl AppState {
             Phase::ShortBreak | Phase::LongBreak => {
                 self.notify("Break is over", "Ready for the next pomodoro?");
             }
+        }
+    }
+
+    /// Starts or resumes the timer, and remembers the subject for next time.
+    pub fn start_timer(&mut self) {
+        self.timer.start();
+        if let Err(error) = settings::set(&self.db, "focus.subject", self.subject.trim()) {
+            self.report("Could not save settings", error);
+        }
+    }
+
+    pub fn toggle_timer(&mut self) {
+        if self.timer.running() {
+            self.timer.pause();
+        } else {
+            self.start_timer();
+        }
+    }
+
+    pub fn set_auto_start(&mut self, on: bool) {
+        self.auto_start = on;
+        if let Err(error) = settings::set(&self.db, "focus.auto_start", if on { "1" } else { "0" })
+        {
+            self.report("Could not save settings", error);
         }
     }
 
@@ -275,9 +314,39 @@ impl AppState {
                 }
                 Event::Show | Event::Menu("show") => self.show_requested = true,
                 Event::Menu("quit") => self.quit = true,
+                Event::Menu("focus") => self.toggle_timer(),
                 Event::Menu(_) => {}
             }
         }
+    }
+
+    /// The tray says whether the timer runs and how long is left.
+    fn update_tray(&mut self) {
+        let running = self.timer.running();
+        let label = if running {
+            "Pause focus"
+        } else {
+            "Start focus"
+        };
+        let tooltip = if running || self.timer.elapsed_secs() > 0 {
+            let phase = match self.timer.phase() {
+                Phase::Work => "Focus",
+                Phase::ShortBreak | Phase::LongBreak => "Break",
+            };
+            let minutes = self.timer.remaining_secs().div_ceil(60);
+            let state = if running { "left" } else { "left, paused" };
+            format!("Studydesk\n{phase}: {minutes} min {state}")
+        } else {
+            "Studydesk".to_string()
+        };
+        if self.tray_shown.0 == label && self.tray_shown.1 == tooltip {
+            return;
+        }
+        if let Some(tray) = self.tray.as_mut() {
+            tray.set_label("focus", label);
+            tray.set_tooltip(tooltip.clone());
+        }
+        self.tray_shown = (label.to_string(), tooltip);
     }
 
     // ----- cached data -----
@@ -290,6 +359,7 @@ impl AppState {
             (Ok(classes), Ok(one_offs)) => {
                 self.cache.classes = classes;
                 self.cache.one_offs = one_offs;
+                self.reload_subjects();
             }
             (Err(error), _) | (_, Err(error)) => self.report("Could not read the schedule", error),
         }
@@ -344,6 +414,21 @@ impl AppState {
             }
             Err(error) => self.report("Could not read stats", error),
         }
+        self.reload_subjects();
+    }
+
+    /// Earlier sessions' subjects first, then class titles, each once.
+    fn reload_subjects(&mut self) {
+        let mut subjects = pomodoro::subjects(&self.db).unwrap_or_default();
+        for class in &self.cache.classes {
+            if !subjects
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&class.title))
+            {
+                subjects.push(class.title.clone());
+            }
+        }
+        self.cache.subjects = subjects;
     }
 
     /// A notification a few minutes before each class of the day.

@@ -22,7 +22,7 @@ pub struct Pomodoro {
 impl Pomodoro {
     pub fn show(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         kit::page(ui, "Focus", "", |ui| {
-            if ui.add(widgets::secondary("Durations")).clicked() {
+            if ui.add(widgets::secondary("Focus settings")).clicked() {
                 self.durations_open = true;
             }
         });
@@ -53,6 +53,7 @@ impl Pomodoro {
                 .horizontal_align(Align::Center)
                 .desired_width(320.0),
         );
+        subject_chips(ui, app);
         ui.add_space(12.0);
 
         let (rect, _) = ui.allocate_exact_size(vec2(RING, RING), Sense::hover());
@@ -108,11 +109,7 @@ impl Pomodoro {
                 .add(widgets::accent(label).min_size(vec2(120.0, 40.0)))
                 .clicked()
             {
-                if running {
-                    app.timer.pause();
-                } else {
-                    app.timer.start();
-                }
+                app.toggle_timer();
             }
             if ui
                 .add(widgets::secondary("Reset").min_size(vec2(80.0, 40.0)))
@@ -214,7 +211,7 @@ impl Pomodoro {
         let mut cycle = current.cycle;
         let mut changed = false;
 
-        kit::form_window("Durations")
+        kit::form_window("Focus settings")
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 kit::setting(ui, "Focus", |ui| {
@@ -245,6 +242,12 @@ impl Pomodoro {
                         .add(egui::DragValue::new(&mut cycle).range(1..=12))
                         .changed();
                 });
+                kit::setting(ui, "Start the next phase automatically", |ui| {
+                    let mut auto_start = app.auto_start;
+                    if ui.checkbox(&mut auto_start, "").changed() {
+                        app.set_auto_start(auto_start);
+                    }
+                });
             });
         self.durations_open = open;
 
@@ -257,4 +260,49 @@ impl Pomodoro {
             });
         }
     }
+}
+
+/// Up to five earlier subjects and classes to pick with one click. While
+/// typing, only the ones that start with what is typed.
+fn subject_chips(ui: &mut egui::Ui, app: &mut AppState) {
+    let typed = app.subject.trim().to_lowercase();
+    let picks: Vec<String> = app
+        .cache
+        .subjects
+        .iter()
+        .filter(|subject| {
+            let lower = subject.to_lowercase();
+            lower != typed && lower.starts_with(&typed)
+        })
+        .take(5)
+        .cloned()
+        .collect();
+    if picks.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    // Measure the row first so it can be centred.
+    let widths: f32 = picks
+        .iter()
+        .map(|subject| {
+            ui.painter()
+                .layout_no_wrap(
+                    subject.clone(),
+                    egui::FontId::proportional(13.0),
+                    theme::palette().ink,
+                )
+                .size()
+                .x
+                + 20.0
+                + ui.spacing().item_spacing.x
+        })
+        .sum();
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - widths) / 2.0).max(0.0));
+        for subject in picks {
+            if ui.add(widgets::chip(&subject)).clicked() {
+                app.subject = subject;
+            }
+        }
+    });
 }

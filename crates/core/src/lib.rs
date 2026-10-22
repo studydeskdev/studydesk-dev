@@ -2,6 +2,7 @@
 //! spending. Nothing here draws a window or talks to the network.
 
 pub mod availability;
+pub mod dates;
 pub mod db;
 pub mod notes;
 pub mod pomodoro;

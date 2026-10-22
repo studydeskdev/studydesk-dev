@@ -18,6 +18,8 @@ pub enum Style {
     Secondary,
     /// Text only until hovered.
     Ghost,
+    /// Solid red, for deleting.
+    Danger,
 }
 
 pub struct Pill<'a> {
@@ -60,6 +62,10 @@ pub fn secondary(text: &str) -> Pill<'_> {
     Pill::new(text, Style::Secondary)
 }
 
+pub fn danger(text: &str) -> Pill<'_> {
+    Pill::new(text, Style::Danger)
+}
+
 pub fn chip(text: &str) -> Pill<'_> {
     Pill::new(text, Style::Ghost).small()
 }
@@ -75,7 +81,7 @@ impl Widget for Pill<'_> {
         };
         let text_colour = match self.style {
             Style::Primary => palette.background,
-            Style::Accent => palette.on_accent,
+            Style::Accent | Style::Danger => palette.on_accent,
             Style::Secondary => palette.ink,
             Style::Ghost => palette.ink_soft,
         };
@@ -129,6 +135,10 @@ impl Widget for Pill<'_> {
                 ),
             ),
             Style::Ghost => (theme::hover_fill().gamma_multiply(hover), Stroke::NONE),
+            Style::Danger => (
+                motion::mix(palette.danger, palette.ink, 0.15 * hover),
+                Stroke::NONE,
+            ),
         };
         let fill = if enabled {
             fill

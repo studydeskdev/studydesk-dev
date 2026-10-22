@@ -287,7 +287,8 @@ fn toast(ctx: &egui::Context, ui: &mut egui::Ui, app: &mut AppState) {
 }
 
 /// Ctrl+1… picks a tab, Ctrl+, opens Settings, Ctrl+N adds on the current
-/// page, and Space starts or pauses the timer on Focus.
+/// page, Ctrl+F searches notes, and Space starts or pauses the timer on
+/// Focus.
 fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
     const NUMBERS: [Key; 9] = [
         Key::Num1,
@@ -300,7 +301,7 @@ fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
         Key::Num8,
         Key::Num9,
     ];
-    let (picked, settings, new) = ctx.input_mut(|input| {
+    let (picked, settings, new, find) = ctx.input_mut(|input| {
         let picked = Tab::BAR
             .iter()
             .zip(NUMBERS)
@@ -308,8 +309,12 @@ fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
             .map(|(tab, _)| *tab);
         let settings = input.consume_key(Modifiers::COMMAND, Key::Comma);
         let new = input.consume_key(Modifiers::COMMAND, Key::N);
-        (picked, settings, new)
+        let find = app.tab == Tab::Notes && input.consume_key(Modifiers::COMMAND, Key::F);
+        (picked, settings, new, find)
     });
+    if find {
+        views.notes.focus_search();
+    }
     if let Some(tab) = picked {
         app.tab = tab;
     }
@@ -319,7 +324,7 @@ fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
     if new {
         match app.tab {
             Tab::Notes => views.notes.new_note(app),
-            Tab::Spending => views.spending.open_expense(),
+            Tab::Spending => views.spending.open_expense(app),
             Tab::Schedule => views.schedule.open_class(),
             Tab::Pomodoro | Tab::Settings => {}
         }
@@ -329,10 +334,6 @@ fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
         && !typing
         && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space))
     {
-        if app.timer.running() {
-            app.timer.pause();
-        } else {
-            app.timer.start();
-        }
+        app.toggle_timer();
     }
 }

@@ -185,6 +185,16 @@ pub fn minutes_by_subject(db: &Db, since: NaiveDateTime) -> Result<Vec<(String, 
     rows.collect()
 }
 
+/// Subjects focused on before, most recent first, without blanks.
+pub fn subjects(db: &Db) -> Result<Vec<String>> {
+    let mut stmt = db.conn().prepare(
+        "SELECT subject FROM pomodoro_sessions WHERE subject != ''
+         GROUP BY subject ORDER BY MAX(finished_at) DESC LIMIT 20",
+    )?;
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    rows.collect()
+}
+
 /// Minutes of finished work today, local time.
 pub fn minutes_today(db: &Db) -> Result<u32> {
     let midnight = Local::now()
@@ -314,5 +324,16 @@ mod tests {
         timer.start();
         timer.tick(Duration::from_secs(5));
         assert!((timer.progress() - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn subjects_are_distinct_most_recent_first() {
+        let db = Db::in_memory().unwrap();
+        let at = |text: &str| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap();
+        record_work(&db, at("2026-10-01 09:00"), 1500, "Physics").unwrap();
+        record_work(&db, at("2026-10-02 09:00"), 1500, "Algebra").unwrap();
+        record_work(&db, at("2026-10-03 09:00"), 1500, "Physics").unwrap();
+        record_work(&db, at("2026-10-04 09:00"), 1500, "").unwrap();
+        assert_eq!(subjects(&db).unwrap(), ["Physics", "Algebra"]);
     }
 }

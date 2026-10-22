@@ -90,6 +90,15 @@ pub fn set_budget(db: &Db, category_id: i64, budget_cents: Option<i64>) -> Resul
     Ok(())
 }
 
+/// How many expenses a category holds, in every month.
+pub fn entry_count(db: &Db, category_id: i64) -> Result<i64> {
+    db.conn().query_row(
+        "SELECT COUNT(*) FROM entries WHERE category_id = ?1",
+        [category_id],
+        |row| row.get(0),
+    )
+}
+
 /// Removes a category and its entries.
 pub fn delete_category(db: &Db, category_id: i64) -> Result<()> {
     db.conn()
@@ -291,5 +300,25 @@ mod tests {
             csv,
             "date,category,amount_eur,note\n2026-10-02,\"Food, drink\",4.50,\"pizza \"\"large\"\"\"\n"
         );
+    }
+
+    #[test]
+    fn deleting_a_category_removes_its_entries() {
+        let db = Db::in_memory().unwrap();
+        let food = add_category(&db, "Food").unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 10, 3).unwrap();
+        for _ in 0..3 {
+            let mut entry = Entry {
+                id: None,
+                cents: 100,
+                category_id: food,
+                note: String::new(),
+                day,
+            };
+            save_entry(&db, &mut entry).unwrap();
+        }
+        assert_eq!(entry_count(&db, food).unwrap(), 3);
+        delete_category(&db, food).unwrap();
+        assert_eq!(entry_count(&db, food).unwrap(), 0);
     }
 }
