@@ -630,6 +630,9 @@ fn visuals(palette: &Palette, mut visuals: Visuals) -> Visuals {
     widgets.active.expansion = 0.0;
 
     widgets.open = widgets.hovered;
+    // egui fills the focused window's title bar with this; keep dialogs one
+    // plain surface, as in Geist.
+    widgets.open.weak_bg_fill = palette.surface;
     visuals
 }
 
