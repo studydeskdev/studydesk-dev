@@ -28,9 +28,7 @@ impl Notes {
     pub fn show(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         kit::page(ui, "Notes", "", |ui| {
             if ui.add(widgets::primary("New note")).clicked() {
-                self.flush(app);
-                self.open = Some(Note::new());
-                self.dirty_since = Some(Instant::now());
+                self.new_note(app);
             }
         });
 
@@ -50,9 +48,16 @@ impl Notes {
         });
     }
 
+    /// Saves the open note and starts an empty one.
+    pub fn new_note(&mut self, app: &mut AppState) {
+        self.flush(app);
+        self.open = Some(Note::new());
+        self.dirty_since = Some(Instant::now());
+    }
+
     fn list(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         ui.add(
-            egui::TextEdit::singleline(&mut self.search)
+            kit::field(&mut self.search)
                 .hint_text("Search")
                 .desired_width(f32::INFINITY),
         );
@@ -135,7 +140,7 @@ impl Notes {
         changed |= ui
             .add(
                 egui::TextEdit::singleline(&mut note.title)
-                    .font(egui::FontId::proportional(24.0))
+                    .font(theme::font(fastframe_fonts::Weight::SemiBold, 24.0))
                     .frame(egui::Frame::NONE)
                     .hint_text("Title")
                     .desired_width(f32::INFINITY),
@@ -208,34 +213,27 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         ui,
         response.id.with("hover"),
         f32::from(u8::from(response.hovered() && !selected)),
-        0.18,
-        motion::ease_in_out,
+        0.12,
+        motion::ease_out,
     );
     let emphasis = motion::tween(
         ui,
         response.id.with("selected"),
         f32::from(u8::from(selected)),
-        0.3,
-        motion::ease_in_out,
+        0.18,
+        motion::ease_out,
     );
-    let fill = motion::mix(
-        theme::palette().accent_soft.gamma_multiply(hover * 0.5),
-        theme::palette().accent_soft,
-        emphasis,
-    );
+    let fill = theme::hover_fill().gamma_multiply((hover * 0.6).max(emphasis * 1.4).min(1.0));
     if fill.a() > 0 {
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(12), fill);
+            .rect_filled(rect, egui::CornerRadius::same(theme::RADIUS_SMALL), fill);
     }
     if emphasis > 0.0 {
-        let bar = egui::Rect::from_min_size(
-            rect.left_top() + vec2(0.0, 14.0),
-            vec2(3.0, ROW_HEIGHT - 28.0),
-        );
-        ui.painter().rect_filled(
-            bar,
-            egui::CornerRadius::same(2),
-            theme::palette().accent.gamma_multiply(emphasis),
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(theme::RADIUS_SMALL),
+            egui::Stroke::new(1.0, theme::palette().outline.gamma_multiply(emphasis)),
+            egui::StrokeKind::Inside,
         );
     }
 
@@ -253,17 +251,20 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         .chars()
         .take(60)
         .collect();
-    let painter = ui.painter();
-    let title_colour = motion::mix(theme::palette().ink, theme::palette().accent_deep, emphasis);
+    // Long titles and previews stop at the row's edge.
+    let painter = ui.painter_at(egui::Rect::from_min_max(
+        rect.min,
+        rect.max - vec2(10.0, 0.0),
+    ));
     painter.text(
-        rect.left_top() + vec2(16.0, 12.0),
+        rect.left_top() + vec2(12.0, 12.0),
         egui::Align2::LEFT_TOP,
         title,
-        egui::FontId::proportional(14.5),
-        title_colour,
+        theme::font(fastframe_fonts::Weight::Medium, 14.0),
+        theme::palette().ink,
     );
     painter.text(
-        rect.left_top() + vec2(16.0, 34.0),
+        rect.left_top() + vec2(12.0, 34.0),
         egui::Align2::LEFT_TOP,
         preview,
         egui::FontId::proportional(12.5),

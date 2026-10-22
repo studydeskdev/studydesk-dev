@@ -1,139 +1,114 @@
-//! Browser-style tabs that share the whole bar equally. One highlight, the
-//! colour of the sheet, slides from tab to tab and joins the sheet below.
-//! The others sit on the background and wake up under the pointer.
+//! Tabs in the Vercel manner: plain labels sized to their text, a soft fill
+//! under the pointer, and a thin ink underline that slides to the selected
+//! one and stretches to its width.
 
-use egui::{CornerRadius, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{CornerRadius, Id, Rect, Sense, Ui, pos2, vec2};
+use fastframe_fonts::Weight;
 
-use crate::motion::{self, ease_in_out, ease_out_back};
+use crate::motion::{self, ease_out};
 use crate::theme;
 
 pub struct Tab<T> {
     pub value: T,
     pub label: &'static str,
-    /// Shows a pulsing dot, for something running in the background.
-    pub marked: bool,
 }
 
-const GAP: f32 = 4.0;
 const HEIGHT: f32 = 40.0;
-const DOT: f32 = 10.0;
+const PADDING: f32 = 12.0;
+const UNDERLINE: f32 = 2.0;
 
-/// Draws the tabs across the full width of the bar. Returns true when the
-/// selection changed.
+/// Draws the tabs left to right. Returns true when the selection changed.
+/// When `current` is not one of the tabs, none is underlined.
 pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T) -> bool {
-    let font = FontId::proportional(15.0);
-    let count = tabs.len().max(1);
-    let total = ui.available_width();
-    let width = (total - GAP * (count - 1) as f32) / count as f32;
-
-    let (strip, _) = ui.allocate_exact_size(vec2(total, HEIGHT), Sense::hover());
-    let lefts: Vec<f32> = (0..count)
-        .map(|index| strip.left() + index as f32 * (width + GAP))
-        .collect();
-
-    let selected_index = tabs
+    let palette = theme::palette();
+    let font = theme::font(Weight::Medium, 14.0);
+    let galleys: Vec<_> = tabs
         .iter()
-        .position(|tab| tab.value == *current)
-        .unwrap_or(0);
-    let slide_id = Id::new("studydesk.tabs.slide");
-    let highlight_left = motion::tween(
-        ui,
-        slide_id.with("x"),
-        lefts[selected_index],
-        0.5,
-        ease_out_back,
-    );
-    let highlight = Rect::from_min_size(pos2(highlight_left, strip.top()), vec2(width, HEIGHT));
+        .map(|tab| {
+            ui.painter()
+                .layout_no_wrap(tab.label.to_string(), font.clone(), palette.ink)
+        })
+        .collect();
+    let widths: Vec<f32> = galleys
+        .iter()
+        .map(|galley| galley.size().x + PADDING * 2.0)
+        .collect();
+    let total: f32 = widths.iter().sum();
+    let (strip, _) = ui.allocate_exact_size(vec2(total, HEIGHT), Sense::hover());
 
-    let painter = ui.painter().clone();
+    let mut lefts = Vec::with_capacity(tabs.len());
+    let mut x = strip.left();
+    for width in &widths {
+        lefts.push(x);
+        x += width;
+    }
+
+    let selected = tabs.iter().position(|tab| tab.value == *current);
+    let slide_id = Id::new("studydesk.tabs.underline");
+    // With nothing selected the underline shrinks away where it was.
+    let last_id = slide_id.with("last-centre");
+    let (target_left, target_width) = match selected {
+        Some(index) => {
+            let centre = lefts[index] + widths[index] / 2.0;
+            ui.data_mut(|data| data.insert_temp(last_id, centre));
+            (lefts[index] + PADDING, widths[index] - PADDING * 2.0)
+        }
+        None => {
+            let centre = ui
+                .data(|data| data.get_temp::<f32>(last_id))
+                .unwrap_or(strip.left());
+            (centre, 0.0)
+        }
+    };
+    let underline_left = motion::tween(ui, slide_id.with("x"), target_left, 0.25, ease_out);
+    let underline_width = motion::tween(ui, slide_id.with("w"), target_width, 0.25, ease_out);
+
     let mut changed = false;
-    let mut responses = Vec::with_capacity(tabs.len());
-    for (index, _) in tabs.iter().enumerate() {
-        let rect = Rect::from_min_size(pos2(lefts[index], strip.top()), vec2(width, HEIGHT));
+    for (index, tab) in tabs.iter().enumerate() {
+        let rect =
+            Rect::from_min_size(pos2(lefts[index], strip.top()), vec2(widths[index], HEIGHT));
         let response = ui.interact(rect, Id::new(("studydesk.tab", index)), Sense::click());
-        let selected = index == selected_index;
+        let is_selected = selected == Some(index);
         let hover = motion::tween(
             ui,
             response.id.with("hover"),
-            f32::from(u8::from(response.hovered() && !selected)),
-            0.2,
-            ease_in_out,
+            f32::from(u8::from(response.hovered())),
+            0.12,
+            ease_out,
         );
         if hover > 0.0 {
-            painter.rect_filled(
-                rect.shrink(2.0),
-                CornerRadius::same(12),
-                theme::palette().accent_soft.gamma_multiply(hover * 0.6),
+            ui.painter().rect_filled(
+                rect.shrink2(vec2(2.0, 6.0)),
+                CornerRadius::same(theme::RADIUS_SMALL - 2),
+                theme::hover_fill().gamma_multiply(hover),
             );
         }
-        responses.push(response);
-    }
-
-    painter.rect_filled(
-        highlight,
-        CornerRadius {
-            nw: 14,
-            ne: 14,
-            sw: 0,
-            se: 0,
-        },
-        theme::palette().surface,
-    );
-    painter.rect_stroke(
-        highlight,
-        CornerRadius {
-            nw: 14,
-            ne: 14,
-            sw: 0,
-            se: 0,
-        },
-        Stroke::new(1.0, theme::palette().outline),
-        StrokeKind::Inside,
-    );
-
-    for (index, tab) in tabs.iter().enumerate() {
-        let selected = index == selected_index;
         let emphasis = motion::tween(
             ui,
-            responses[index].id.with("emphasis"),
-            f32::from(u8::from(selected)),
-            0.36,
-            ease_in_out,
+            response.id.with("emphasis"),
+            f32::from(u8::from(is_selected)).max(hover),
+            0.15,
+            ease_out,
         );
-        let colour = motion::mix(
-            theme::palette().ink_soft,
-            theme::palette().accent_deep,
-            emphasis,
-        );
-        let galley = ui
-            .painter()
-            .layout_no_wrap(tab.label.to_string(), font.clone(), colour);
+        let colour = motion::mix(palette.ink_soft, palette.ink, emphasis);
+        let galley = galleys[index].clone();
+        let pos = rect.center() - galley.size() / 2.0;
+        ui.painter()
+            .galley_with_override_text_color(pos, galley, colour);
 
-        // Centre the label, and the dot after it, within the tab.
-        let dot_space = if tab.marked { DOT + 6.0 } else { 0.0 };
-        let content = galley.size().x + dot_space;
-        let start_x = lefts[index] + (width - content) / 2.0;
-        let text_pos = pos2(start_x, strip.center().y - galley.size().y / 2.0);
-        ui.painter().galley(text_pos, galley.clone(), colour);
-
-        if tab.marked {
-            let time = ui.input(|input| input.time) as f32;
-            let pulse = 0.5 + 0.5 * (time * 3.0).sin();
-            // A gentle pulse needs ~20 frames a second, not every frame.
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(50));
-            let centre = pos2(start_x + galley.size().x + 8.0, strip.center().y);
-            ui.painter().circle_filled(
-                centre,
-                3.5 + pulse * 1.2,
-                theme::palette().accent.gamma_multiply(0.6 + 0.4 * pulse),
-            );
-        }
-
-        if responses[index].clicked() && !selected {
+        if response.clicked() && !is_selected {
             *current = tab.value;
             changed = true;
         }
+    }
+
+    if underline_width > 0.5 {
+        let underline = Rect::from_min_size(
+            pos2(underline_left, strip.bottom() - UNDERLINE),
+            vec2(underline_width, UNDERLINE),
+        );
+        ui.painter()
+            .rect_filled(underline, CornerRadius::same(1), palette.ink);
     }
     changed
 }

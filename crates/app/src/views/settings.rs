@@ -3,6 +3,9 @@ use crate::state::AppState;
 use crate::theme;
 use crate::widgets;
 
+/// The name of the choice that follows the system's light or dark mode.
+const SYSTEM_NAME: &str = "Match system";
+
 #[derive(Default)]
 pub struct Settings;
 
@@ -13,14 +16,28 @@ impl Settings {
         kit::section(ui, "Appearance");
         kit::card(ui, |ui| {
             kit::setting(ui, "Colour theme", |ui| {
-                let current = theme::current();
+                let current = theme::chosen_id();
+                let name_of = |id: &str| {
+                    theme::THEMES
+                        .iter()
+                        .find(|option| option.id == id)
+                        .map_or(SYSTEM_NAME, |option| option.name)
+                };
                 let mut chosen = None;
                 egui::ComboBox::from_id_salt("studydesk.theme")
-                    .selected_text(current.name)
+                    .selected_text(name_of(current))
+                    .width(200.0)
                     .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(current == theme::SYSTEM, SYSTEM_NAME)
+                            .clicked()
+                        {
+                            chosen = Some(theme::SYSTEM);
+                        }
+                        ui.separator();
                         for option in &theme::THEMES {
                             if ui
-                                .selectable_label(option.id == current.id, option.name)
+                                .selectable_label(option.id == current, option.name)
                                 .clicked()
                             {
                                 chosen = Some(option.id);

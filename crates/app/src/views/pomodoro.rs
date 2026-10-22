@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Duration;
 
-use egui::{Align, Align2, FontId, Id, Layout, Pos2, Sense, Shape, Stroke, vec2};
+use egui::{Align, Align2, Id, Layout, Pos2, Sense, Shape, Stroke, vec2};
 use studydesk_core::pomodoro::{Phase, Settings};
 
 use crate::kit;
@@ -11,7 +11,7 @@ use crate::theme;
 use crate::widgets;
 
 const RING: f32 = 280.0;
-const RING_WIDTH: f32 = 12.0;
+const RING_WIDTH: f32 = 8.0;
 const COLUMN: f32 = 560.0;
 
 #[derive(Default)]
@@ -40,15 +40,15 @@ impl Pomodoro {
     fn timer(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         // The phase names the ring, then the ring carries the time.
         let (phase, phase_colour) = match app.timer.phase() {
-            Phase::Work => ("Focus", theme::palette().accent_deep),
+            Phase::Work => ("Focus", theme::palette().accent),
             Phase::ShortBreak => ("Short break", theme::palette().free),
             Phase::LongBreak => ("Long break", theme::palette().free),
         };
         let resting = f32::from(u8::from(app.timer.phase() != Phase::Work));
-        let blend = motion::tween(ui, Id::new("pomo.blend"), resting, 0.7, motion::ease_in_out);
+        let blend = motion::tween(ui, Id::new("pomo.blend"), resting, 0.5, motion::ease_in_out);
 
         ui.add(
-            egui::TextEdit::singleline(&mut app.subject)
+            kit::field(&mut app.subject)
                 .hint_text("What are you working on?")
                 .horizontal_align(Align::Center)
                 .desired_width(320.0),
@@ -59,11 +59,7 @@ impl Pomodoro {
         let centre = rect.center();
         let radius = RING / 2.0 - RING_WIDTH;
         let painter = ui.painter_at(rect);
-        let track = motion::mix(
-            theme::palette().accent_soft,
-            theme::palette().free.gamma_multiply(0.35),
-            blend,
-        );
+        let track = theme::hover_fill();
         let ring = motion::mix(theme::palette().accent, theme::palette().free, blend);
         painter.circle_stroke(centre, radius, Stroke::new(RING_WIDTH, track));
 
@@ -83,23 +79,23 @@ impl Pomodoro {
         let phase_id = Id::new("pomo.phase");
         let last: Option<Phase> = ui.data(|data| data.get_temp(phase_id));
         if last != Some(app.timer.phase()) {
-            motion::restart(ui, Id::new("pomo.pop"), 0.7);
+            motion::restart(ui, Id::new("pomo.pop"), 0.4);
             ui.data_mut(|data| data.insert_temp(phase_id, app.timer.phase()));
         }
-        let pop = motion::entrance(ui, Id::new("pomo.pop"), motion::ease_out_back);
+        let pop = motion::entrance(ui, Id::new("pomo.pop"), motion::ease_out);
         let remaining = app.timer.remaining_secs();
         painter.text(
-            centre - vec2(0.0, 10.0),
+            centre - vec2(0.0, 8.0),
             Align2::CENTER_CENTER,
             format!("{:02}:{:02}", remaining / 60, remaining % 60),
-            FontId::proportional(60.0 * (1.0 + 0.08 * (1.0 - pop))),
+            theme::mono(56.0 * (1.0 + 0.04 * (1.0 - pop))),
             theme::palette().ink,
         );
         painter.text(
             centre + vec2(0.0, 36.0),
             Align2::CENTER_CENTER,
-            phase.to_uppercase(),
-            FontId::proportional(11.5),
+            phase,
+            theme::font(fastframe_fonts::Weight::Medium, 13.0),
             phase_colour,
         );
         ui.add_space(20.0);
@@ -109,7 +105,7 @@ impl Pomodoro {
             let running = app.timer.running();
             let label = if running { "Pause" } else { "Start" };
             if ui
-                .add(widgets::primary(label).min_size(vec2(120.0, 40.0)))
+                .add(widgets::accent(label).min_size(vec2(120.0, 40.0)))
                 .clicked()
             {
                 if running {

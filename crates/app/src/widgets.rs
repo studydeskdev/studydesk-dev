@@ -1,16 +1,20 @@
-//! Buttons that move: they lift a little on hover, press in on click, and
-//! spring back when released.
+//! Buttons in the Vercel manner: a solid ink button for the main action, an
+//! outlined one beside it, and plain text for the rest. They brighten a
+//! little on hover and press in slightly on click.
 
-use egui::{CornerRadius, FontId, Response, Sense, Stroke, Ui, Vec2, Widget, vec2};
+use egui::{CornerRadius, Response, Sense, Stroke, Ui, Vec2, Widget, vec2};
+use fastframe_fonts::Weight;
 
-use crate::motion::{self, ease_in_out, ease_out_back};
+use crate::motion::{self, ease_out};
 use crate::theme;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Style {
-    /// Filled with the accent colour.
+    /// Solid ink: the one main action on a page.
     Primary,
-    /// Soft tonal fill with a hairline outline.
+    /// Solid accent blue, for starting things.
+    Accent,
+    /// The surface colour with a hairline outline.
     Secondary,
     /// Text only until hovered.
     Ghost,
@@ -48,6 +52,10 @@ pub fn primary(text: &str) -> Pill<'_> {
     Pill::new(text, Style::Primary)
 }
 
+pub fn accent(text: &str) -> Pill<'_> {
+    Pill::new(text, Style::Accent)
+}
+
 pub fn secondary(text: &str) -> Pill<'_> {
     Pill::new(text, Style::Secondary)
 }
@@ -59,22 +67,24 @@ pub fn chip(text: &str) -> Pill<'_> {
 impl Widget for Pill<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let enabled = ui.is_enabled();
-        let (font_size, padding) = if self.small {
-            (13.0, vec2(10.0, 4.0))
+        let palette = theme::palette();
+        let (font_size, padding, height) = if self.small {
+            (13.0, vec2(10.0, 0.0), 28.0)
         } else {
-            (14.5, vec2(18.0, 8.0))
+            (14.0, vec2(14.0, 0.0), 34.0)
         };
         let text_colour = match self.style {
-            Style::Primary => theme::palette().on_accent,
-            Style::Secondary => theme::palette().accent_deep,
-            Style::Ghost => theme::palette().ink_soft,
+            Style::Primary => palette.background,
+            Style::Accent => palette.on_accent,
+            Style::Secondary => palette.ink,
+            Style::Ghost => palette.ink_soft,
         };
         let galley = ui.painter().layout_no_wrap(
             self.text.to_string(),
-            FontId::proportional(font_size),
+            theme::font(Weight::Medium, font_size),
             text_colour,
         );
-        let size = (galley.size() + padding * 2.0).max(self.min_size);
+        let size = vec2(galley.size().x + padding.x * 2.0, height).max(self.min_size);
 
         let sense = if enabled {
             Sense::click()
@@ -88,45 +98,37 @@ impl Widget for Pill<'_> {
             ui,
             id.with("hover"),
             f32::from(u8::from(enabled && response.hovered())),
-            0.22,
-            ease_in_out,
+            0.15,
+            ease_out,
         );
-        // Easing back with an overshoot is what makes the release spring.
         let press = motion::tween(
             ui,
             id.with("press"),
             f32::from(u8::from(enabled && response.is_pointer_button_down_on())),
-            0.22,
-            ease_out_back,
+            0.12,
+            ease_out,
         );
-        let scale = 1.0 + 0.025 * hover - 0.05 * press;
-        let scaled = egui::Rect::from_center_size(rect.center(), rect.size() * scale);
-        let radius = CornerRadius::same(if self.small { 12 } else { 14 });
+        let scaled =
+            egui::Rect::from_center_size(rect.center(), rect.size() * (1.0 - 0.02 * press));
+        let radius = CornerRadius::same(theme::RADIUS_SMALL);
 
         let (fill, stroke) = match self.style {
             Style::Primary => (
-                motion::mix(
-                    theme::palette().accent,
-                    theme::palette().accent_deep,
-                    hover * 0.3,
-                ),
+                motion::mix(palette.ink, palette.background, 0.15 * hover),
+                Stroke::NONE,
+            ),
+            Style::Accent => (
+                motion::mix(palette.accent, palette.accent_deep, 0.35 * hover),
                 Stroke::NONE,
             ),
             Style::Secondary => (
-                motion::mix(
-                    theme::palette().accent_soft.gamma_multiply(0.55),
-                    theme::palette().accent_soft,
-                    hover,
-                ),
+                motion::mix(palette.surface, theme::hover_fill(), hover),
                 Stroke::new(
                     1.0,
-                    motion::mix(theme::palette().outline, theme::palette().accent, hover),
+                    motion::mix(palette.outline, palette.ink_soft, 0.5 * hover),
                 ),
             ),
-            Style::Ghost => (
-                theme::palette().accent_soft.gamma_multiply(hover * 0.75),
-                Stroke::NONE,
-            ),
+            Style::Ghost => (theme::hover_fill().gamma_multiply(hover), Stroke::NONE),
         };
         let fill = if enabled {
             fill
@@ -135,24 +137,15 @@ impl Widget for Pill<'_> {
         };
 
         let painter = ui.painter();
-        if self.style == Style::Primary && enabled {
-            // A soft lift under the filled buttons, deeper on hover.
-            let lift = 2.0 + 3.0 * hover;
-            painter.rect_filled(
-                scaled.translate(vec2(0.0, lift)).expand(1.0),
-                radius,
-                theme::palette().accent.gamma_multiply(0.18 + 0.12 * hover),
-            );
-        }
         painter.rect(scaled, radius, fill, stroke, egui::StrokeKind::Inside);
 
         let text_pos = scaled.center() - galley.size() / 2.0;
-        let text_colour = if enabled {
-            text_colour
-        } else {
-            text_colour.gamma_multiply(0.45)
+        let text_colour = match (enabled, self.style) {
+            (false, _) => text_colour.gamma_multiply(0.45),
+            (true, Style::Ghost) => motion::mix(palette.ink_soft, palette.ink, hover),
+            (true, _) => text_colour,
         };
-        painter.galley(text_pos, galley, text_colour);
+        painter.galley_with_override_text_color(text_pos, galley, text_colour);
         response
     }
 }

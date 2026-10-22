@@ -49,13 +49,26 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
-        Tab::Schedule,
-        Tab::Pomodoro,
-        Tab::Spending,
-        Tab::Notes,
-        Tab::Settings,
-    ];
+    /// The tabs in the top bar, in order. Settings opens from its button.
+    pub const BAR: [Tab; 4] = [Tab::Schedule, Tab::Pomodoro, Tab::Spending, Tab::Notes];
+
+    /// The name stored to reopen this tab at the next launch.
+    fn id(self) -> &'static str {
+        match self {
+            Tab::Schedule => "schedule",
+            Tab::Pomodoro => "focus",
+            Tab::Spending => "spending",
+            Tab::Notes => "notes",
+            Tab::Settings => "settings",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Tab> {
+        Tab::BAR
+            .into_iter()
+            .chain([Tab::Settings])
+            .find(|tab| tab.id() == id)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -130,13 +143,16 @@ impl AppState {
         tray: Option<Tray>,
     ) -> studydesk_core::db::Result<Self> {
         let pomodoro = load_pomodoro(&db)?;
-        if let Some(id) = settings::get(&db, "theme")? {
-            theme::select(&id);
-        }
+        let theme_id = settings::get(&db, "theme")?;
+        theme::select(theme_id.as_deref().unwrap_or(theme::SYSTEM));
+        let tab = settings::get(&db, "ui.tab")?
+            .as_deref()
+            .and_then(Tab::from_id)
+            .unwrap_or(Tab::Pomodoro);
         let mut state = Self {
             db,
             dirs,
-            tab: Tab::Pomodoro,
+            tab,
             inbox,
             tray,
             notifications: platform::notifier(),
@@ -379,6 +395,13 @@ impl AppState {
             if let Err(error) = settings::set(&self.db, key, &value.to_string()) {
                 self.report("Could not save settings", error);
             }
+        }
+    }
+
+    /// Remembers the open tab, so the next launch opens on it.
+    pub fn remember_tab(&mut self) {
+        if let Err(error) = settings::set(&self.db, "ui.tab", self.tab.id()) {
+            self.report("Could not save settings", error);
         }
     }
 

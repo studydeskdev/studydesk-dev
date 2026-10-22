@@ -15,7 +15,6 @@ fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.14.
 fastframe-shell = { git = "https://github.com/crmne/fastframe", tag = "v0.14.0", version = "0.14.0" }
 fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.14.0", version = "0.14.0" }
 fastframe-notifications = { git = "https://github.com/crmne/fastframe", tag = "v0.14.0", version = "0.14.0" }
-egui_plot = "0.37"
 egui_commonmark = "0.25"
 env_logger = "0.11"
 chrono = "0.4"

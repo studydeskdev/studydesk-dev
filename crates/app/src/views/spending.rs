@@ -2,8 +2,7 @@ use std::collections::HashMap;
 
 use chrono::{Datelike, Local, NaiveDate};
 use egui::{Align, Id, Layout};
-use egui_plot::{Bar, BarChart, Plot};
-use studydesk_core::spending::{self, Entry};
+use studydesk_core::spending::{self, Entry, Total};
 
 use crate::kit::{self, Icon};
 use crate::state::AppState;
@@ -128,53 +127,24 @@ impl Spending {
                 kit::figure(ui, "Budgeted", &spending::format_cents(budgeted));
             });
             ui.vertical(|ui| {
-                let value = if budgeted > 0 {
-                    spending::format_cents(left)
+                if budgeted > 0 {
+                    let colour = if left < 0 {
+                        theme::palette().danger
+                    } else {
+                        theme::palette().ink
+                    };
+                    kit::figure_tinted(ui, "Left to spend", &spending::format_cents(left), colour);
                 } else {
-                    "No budgets".to_string()
-                };
-                kit::figure(ui, "Left to spend", &value);
+                    kit::figure(ui, "Left to spend", "No budgets");
+                }
             });
         });
 
         if app.cache.totals.iter().all(|total| total.spent_cents == 0) {
             return;
         }
-        ui.add_space(kit::GAP / 2.0);
-        let bars: Vec<Bar> = app
-            .cache
-            .totals
-            .iter()
-            .enumerate()
-            .map(|(index, total)| {
-                Bar::new(index as f64, total.spent_cents as f64 / 100.0)
-                    .name(total.name.clone())
-                    .width(0.55)
-            })
-            .collect();
-        let names: Vec<String> = app
-            .cache
-            .totals
-            .iter()
-            .map(|total| total.name.clone())
-            .collect();
-        Plot::new("spending-chart")
-            .height(120.0)
-            .show_grid([false, false])
-            .show_background(false)
-            .show_axes([true, false])
-            .x_axis_formatter(move |mark, _| {
-                names
-                    .get(mark.value.round() as usize)
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .allow_zoom(false)
-            .allow_drag(false)
-            .allow_scroll(false)
-            .show(ui, |plot_ui| {
-                plot_ui.bar_chart(BarChart::new("Spent", bars).color(theme::palette().accent));
-            });
+        ui.add_space(kit::GAP);
+        category_bars(ui, &app.cache.totals);
     }
 
     fn budgets(&mut self, ui: &mut egui::Ui, app: &AppState) {
@@ -237,8 +207,15 @@ impl Spending {
             .show(ui, |ui| {
                 for entry in entries {
                     kit::row(ui, |ui| {
-                        ui.label(theme::muted(entry.day.format("%d %b").to_string()).size(12.5));
-                        ui.add_space(8.0);
+                        let (date, _) =
+                            ui.allocate_exact_size(egui::vec2(52.0, 20.0), egui::Sense::hover());
+                        ui.painter().text(
+                            date.left_center(),
+                            egui::Align2::LEFT_CENTER,
+                            entry.day.format("%d %b").to_string(),
+                            theme::mono(12.0),
+                            theme::palette().ink_soft,
+                        );
                         ui.vertical(|ui| {
                             ui.label(if entry.note.is_empty() {
                                 "Expense".to_string()
@@ -260,7 +237,9 @@ impl Spending {
                                 self.delete_entry(app, id);
                             }
                             ui.label(
-                                egui::RichText::new(spending::format_cents(entry.cents)).strong(),
+                                egui::RichText::new(spending::format_cents(entry.cents))
+                                    .font(theme::mono(13.5))
+                                    .color(theme::palette().ink),
                             );
                         });
                     });
@@ -268,7 +247,7 @@ impl Spending {
             });
     }
 
-    fn open_expense(&mut self) {
+    pub fn open_expense(&mut self) {
         self.amount.clear();
         self.note.clear();
         self.day = Local::now().date_naive().format("%Y-%m-%d").to_string();
@@ -293,7 +272,7 @@ impl Spending {
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.amount)
+                    kit::field(&mut self.amount)
                         .hint_text("€0.00")
                         .font(egui::TextStyle::Heading)
                         .desired_width(f32::INFINITY),
@@ -314,11 +293,11 @@ impl Spending {
                         });
                 });
                 kit::setting(ui, "Date", |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.day).desired_width(190.0));
+                    ui.add(kit::field(&mut self.day).desired_width(190.0));
                 });
                 kit::setting(ui, "Note", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.note)
+                        kit::field(&mut self.note)
                             .hint_text("Optional")
                             .desired_width(190.0),
                     );
@@ -396,7 +375,7 @@ impl Spending {
                             delete = kit::icon_button(ui, Icon::Close, "Delete").clicked();
                             set = ui.add(widgets::chip("Set")).clicked();
                             ui.add(
-                                egui::TextEdit::singleline(&mut input)
+                                kit::field(&mut input)
                                     .hint_text("budget €")
                                     .desired_width(90.0),
                             );
@@ -415,7 +394,7 @@ impl Spending {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.category_name)
+                        kit::field(&mut self.category_name)
                             .hint_text("New category")
                             .desired_width(200.0),
                     );
@@ -495,4 +474,82 @@ fn budget_text(budget_cents: Option<i64>) -> String {
     budget_cents
         .map(|cents| format!("{:.2}", cents as f64 / 100.0))
         .unwrap_or_default()
+}
+
+/// Spending per category as rounded columns, tallest scaled to the space.
+/// A category over its budget is drawn in red. Hovering shows the amount.
+fn category_bars(ui: &mut egui::Ui, totals: &[Total]) {
+    const HEIGHT: f32 = 120.0;
+    const LABEL: f32 = 22.0;
+    let palette = theme::palette();
+    let most = totals
+        .iter()
+        .map(|total| total.spent_cents)
+        .max()
+        .unwrap_or(1)
+        .max(1) as f32;
+    let (area, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), HEIGHT + LABEL),
+        egui::Sense::hover(),
+    );
+    let slot = area.width() / totals.len().max(1) as f32;
+    let bar_width = (slot * 0.5).min(48.0);
+    for (index, total) in totals.iter().enumerate() {
+        let centre_x = area.left() + slot * (index as f32 + 0.5);
+        let target = total.spent_cents as f32 / most;
+        let shown = crate::motion::tween(
+            ui,
+            Id::new(("spend-bar", total.name.as_str())),
+            target,
+            0.6,
+            crate::motion::ease_out,
+        );
+        let bar_height = (HEIGHT - 18.0) * shown;
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(centre_x - bar_width / 2.0, area.top() + HEIGHT - bar_height),
+            egui::pos2(centre_x + bar_width / 2.0, area.top() + HEIGHT),
+        );
+        let over = total
+            .budget_cents
+            .is_some_and(|budget| budget > 0 && total.spent_cents > budget);
+        let colour = if over { palette.danger } else { palette.accent };
+        let column = egui::Rect::from_min_max(
+            egui::pos2(centre_x - slot / 2.0, area.top()),
+            egui::pos2(centre_x + slot / 2.0, area.bottom()),
+        );
+        let response = ui
+            .interact(column, Id::new(("spend-col", index)), egui::Sense::hover())
+            .on_hover_text(spending::format_cents(total.spent_cents));
+        let fill = if response.hovered() {
+            colour
+        } else {
+            colour.gamma_multiply(0.85)
+        };
+        if bar_height > 0.5 {
+            ui.painter().rect_filled(
+                bar,
+                egui::CornerRadius {
+                    nw: 6,
+                    ne: 6,
+                    sw: 2,
+                    se: 2,
+                },
+                fill,
+            );
+        }
+        ui.painter().line_segment(
+            [
+                egui::pos2(column.left() + 4.0, area.top() + HEIGHT),
+                egui::pos2(column.right() - 4.0, area.top() + HEIGHT),
+            ],
+            egui::Stroke::new(1.0, palette.outline),
+        );
+        ui.painter().text(
+            egui::pos2(centre_x, area.top() + HEIGHT + 6.0),
+            egui::Align2::CENTER_TOP,
+            &total.name,
+            egui::FontId::proportional(12.0),
+            palette.ink_soft,
+        );
+    }
 }

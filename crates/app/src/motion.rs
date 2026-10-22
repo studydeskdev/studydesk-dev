@@ -13,16 +13,10 @@ pub fn ease_in_out(t: f32) -> f32 {
     }
 }
 
-/// Fast start, gentle landing.
+/// Fast start, gentle landing with no overshoot, like a critically damped
+/// spring. The default for things that appear or follow the pointer.
 pub fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
-}
-
-/// Overshoots its target and settles back: the springy, bouncing feel.
-pub fn ease_out_back(t: f32) -> f32 {
-    const C1: f32 = 1.2;
-    const C3: f32 = C1 + 1.0;
-    1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
+    1.0 - (1.0 - t).powi(4)
 }
 
 #[derive(Clone, Copy)]

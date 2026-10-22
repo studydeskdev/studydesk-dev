@@ -1,32 +1,54 @@
-//! The building blocks every screen shares: page headers, list rows, icon
-//! buttons, segmented controls, progress and empty states. Screens are made
-//! of these, so they all line up and move the same way.
+//! The building blocks every screen shares: page headers, cards, list rows,
+//! icon buttons, segmented controls, progress and empty states. Screens are
+//! made of these, so they all line up and move the same way.
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Response, Sense, Stroke, Ui, pos2,
-    vec2,
+    Align, Align2, Color32, CornerRadius, Id, Layout, Rect, Response, Sense, Stroke, Ui, pos2, vec2,
 };
+use fastframe_fonts::Weight;
 
-use crate::motion::{self, ease_in_out, ease_out_back};
+use crate::motion::{self, ease_out};
 use crate::theme;
 
 /// Vertical rhythm between blocks on a page.
-pub const GAP: f32 = 20.0;
+pub const GAP: f32 = 24.0;
 /// Height of rows in lists and of single-line controls.
 pub const ROW: f32 = 44.0;
+/// The widest the page content gets; wider windows centre it.
+pub const CONTENT_WIDTH: f32 = 1040.0;
+
+/// Lays `add` out centred, no wider than `max_width`.
+pub fn centred<R>(ui: &mut Ui, max_width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let full = ui.available_rect_before_wrap();
+    let width = full.width().min(max_width);
+    let rect = Rect::from_min_size(
+        pos2(full.center().x - width / 2.0, full.top()),
+        vec2(width, full.height()),
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::top_down(Align::Min)),
+        |ui| {
+            ui.set_width(width);
+            add(ui)
+        },
+    )
+    .inner
+}
 
 /// The page title, a one-line description, and actions on the right.
 pub fn page(ui: &mut Ui, title: &str, subtitle: &str, actions: impl FnOnce(&mut Ui)) {
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
                 egui::RichText::new(title)
-                    .size(24.0)
-                    .strong()
+                    .font(theme::font(Weight::SemiBold, 28.0))
                     .color(theme::palette().ink),
             );
             if !subtitle.is_empty() {
-                ui.label(theme::muted(subtitle).size(13.5));
+                ui.label(theme::muted(subtitle).size(14.0));
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), actions);
@@ -34,25 +56,27 @@ pub fn page(ui: &mut Ui, title: &str, subtitle: &str, actions: impl FnOnce(&mut 
     ui.add_space(GAP);
 }
 
+/// A single-line text field as tall as the buttons beside it.
+pub fn field(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).margin(egui::Margin::symmetric(10, 8))
+}
+
 /// A small label above a group of related things.
 pub fn section(ui: &mut Ui, title: &str) {
     ui.label(
-        egui::RichText::new(title.to_uppercase())
-            .size(11.5)
-            .strong()
-            .color(theme::palette().ink_soft),
+        egui::RichText::new(title)
+            .font(theme::font(Weight::SemiBold, 14.0))
+            .color(theme::palette().ink),
     );
-    ui.add_space(6.0);
+    ui.add_space(4.0);
 }
 
-/// A surface card with comfortable padding.
+/// A card with comfortable padding, as wide as the space it is placed in.
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    theme::card()
-        .inner_margin(egui::Margin::same(20))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui);
-        });
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
 }
 
 /// A list row with a soft hover highlight. The row is as wide as the space
@@ -64,17 +88,17 @@ pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
         ui,
         response.id.with("row-hover"),
         f32::from(u8::from(response.hovered())),
-        0.18,
-        ease_in_out,
+        0.12,
+        ease_out,
     );
     if hover > 0.0 {
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(12),
-            theme::palette().accent_soft.gamma_multiply(hover * 0.45),
+            CornerRadius::same(theme::RADIUS_SMALL),
+            theme::hover_fill().gamma_multiply(hover),
         );
     }
-    let inner = rect.shrink2(vec2(12.0, 0.0));
+    let inner = rect.shrink2(vec2(10.0, 0.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(inner)
@@ -89,7 +113,7 @@ pub fn divider(ui: &mut Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, 0.0, theme::palette().outline.gamma_multiply(0.6));
+        .rect_filled(rect, 0.0, theme::palette().outline);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,9 +122,11 @@ pub enum Icon {
     Pencil,
     Left,
     Right,
+    Settings,
+    Plus,
 }
 
-/// A round button with a drawn icon. It gets a soft circle on hover.
+/// A square button with a drawn icon. It gets a soft fill on hover.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
     let response = response.on_hover_text(tooltip);
@@ -108,27 +134,23 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
         ui,
         response.id.with("icon-hover"),
         f32::from(u8::from(response.hovered())),
-        0.2,
-        ease_in_out,
+        0.12,
+        ease_out,
     );
     if hover > 0.0 {
-        ui.painter().circle_filled(
-            rect.center(),
-            15.0,
-            theme::palette().accent_soft.gamma_multiply(hover),
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(theme::RADIUS_SMALL),
+            theme::hover_fill().gamma_multiply(hover),
         );
     }
-    let colour = motion::mix(
-        theme::palette().ink_soft,
-        theme::palette().accent_deep,
-        hover,
-    );
+    let colour = motion::mix(theme::palette().ink_soft, theme::palette().ink, hover);
     draw_icon(ui, rect.center(), icon, colour);
     response
 }
 
-fn draw_icon(ui: &Ui, c: egui::Pos2, icon: Icon, colour: Color32) {
-    let stroke = Stroke::new(1.6, colour);
+pub fn draw_icon(ui: &Ui, c: egui::Pos2, icon: Icon, colour: Color32) {
+    let stroke = Stroke::new(1.5, colour);
     let painter = ui.painter();
     let s = 5.0;
     match icon {
@@ -149,67 +171,80 @@ fn draw_icon(ui: &Ui, c: egui::Pos2, icon: Icon, colour: Color32) {
             painter.line_segment([c + vec2(-s * 0.5, -s), c + vec2(s * 0.5, 0.0)], stroke);
             painter.line_segment([c + vec2(s * 0.5, 0.0), c + vec2(-s * 0.5, s)], stroke);
         }
+        Icon::Settings => {
+            // Three sliders, each knob at a different place.
+            for (row, knob) in [(-4.5, 2.5), (0.0, -3.0), (4.5, 1.0)] {
+                painter.line_segment([c + vec2(-7.0, row), c + vec2(7.0, row)], stroke);
+                painter.circle_filled(c + vec2(knob, row), 2.2, colour);
+            }
+        }
+        Icon::Plus => {
+            painter.line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], stroke);
+            painter.line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], stroke);
+        }
     }
 }
 
-/// Options side by side in a soft track, with a white thumb that slides to
-/// the chosen one. Returns true when the choice changed.
+/// Options side by side in a grey track, with a raised thumb that slides to
+/// the chosen one, like Apple's segmented control. Returns true when the
+/// choice changed.
 pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> bool {
-    let font = FontId::proportional(13.5);
+    let palette = theme::palette();
+    let font = theme::font(Weight::Medium, 13.0);
     let widths: Vec<f32> = labels
         .iter()
         .map(|label| {
             ui.painter()
-                .layout_no_wrap(label.to_string(), font.clone(), theme::palette().ink)
+                .layout_no_wrap(label.to_string(), font.clone(), palette.ink)
                 .size()
                 .x
                 + 28.0
         })
         .collect();
-    let total: f32 = widths.iter().sum::<f32>() + 8.0;
-    let (track, _) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
+    let total: f32 = widths.iter().sum::<f32>() + 4.0;
+    let (track, _) = ui.allocate_exact_size(vec2(total, 32.0), Sense::hover());
     ui.painter().rect_filled(
         track,
-        CornerRadius::same(17),
-        theme::palette().accent_soft.gamma_multiply(0.7),
+        CornerRadius::same(theme::RADIUS_SMALL),
+        theme::hover_fill(),
     );
 
     let mut lefts = Vec::with_capacity(labels.len());
-    let mut x = track.left() + 4.0;
+    let mut x = track.left() + 2.0;
     for width in &widths {
         lefts.push(x);
         x += width;
     }
-    let thumb_left = motion::tween(ui, id.with("thumb-x"), lefts[*selected], 0.4, ease_out_back);
-    let thumb_width = motion::tween(ui, id.with("thumb-w"), widths[*selected], 0.3, ease_in_out);
+    let thumb_left = motion::tween(ui, id.with("thumb-x"), lefts[*selected], 0.22, ease_out);
+    let thumb_width = motion::tween(ui, id.with("thumb-w"), widths[*selected], 0.22, ease_out);
     let thumb =
-        egui::Rect::from_min_size(pos2(thumb_left, track.top() + 4.0), vec2(thumb_width, 26.0));
-    ui.painter()
-        .rect_filled(thumb, CornerRadius::same(13), theme::palette().surface);
+        egui::Rect::from_min_size(pos2(thumb_left, track.top() + 2.0), vec2(thumb_width, 28.0));
+    let radius = CornerRadius::same(theme::RADIUS_SMALL - 2);
+    ui.painter().add(egui::epaint::RectShape::filled(
+        thumb,
+        radius,
+        palette.surface,
+    ));
     ui.painter().rect_stroke(
         thumb,
-        CornerRadius::same(13),
-        Stroke::new(1.0, theme::palette().outline),
+        radius,
+        Stroke::new(1.0, palette.outline),
         egui::StrokeKind::Inside,
     );
 
     let mut changed = false;
     for (index, label) in labels.iter().enumerate() {
         let rect =
-            egui::Rect::from_min_size(pos2(lefts[index], track.top()), vec2(widths[index], 34.0));
+            egui::Rect::from_min_size(pos2(lefts[index], track.top()), vec2(widths[index], 32.0));
         let response = ui.interact(rect, id.with(index), Sense::click());
         let emphasis = motion::tween(
             ui,
             id.with(("emphasis", index)),
-            f32::from(u8::from(index == *selected)),
-            0.3,
-            ease_in_out,
+            f32::from(u8::from(index == *selected || response.hovered())),
+            0.15,
+            ease_out,
         );
-        let colour = motion::mix(
-            theme::palette().ink_soft,
-            theme::palette().accent_deep,
-            emphasis,
-        );
+        let colour = motion::mix(palette.ink_soft, palette.ink, emphasis);
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_string(), font.clone(), colour);
@@ -223,12 +258,12 @@ pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> 
     changed
 }
 
-/// A thin animated bar showing a fraction, with an optional tint.
+/// A thin animated bar showing a fraction, with a tint.
 pub fn bar(ui: &mut Ui, id: Id, fraction: f32, tint: Color32, width: f32) {
-    let shown = motion::tween(ui, id, fraction.clamp(0.0, 1.0), 0.8, motion::ease_out);
+    let shown = motion::tween(ui, id, fraction.clamp(0.0, 1.0), 0.6, ease_out);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(3), theme::palette().accent_soft);
+        .rect_filled(rect, CornerRadius::same(3), theme::hover_fill());
     let filled = egui::Rect::from_min_size(rect.min, vec2(rect.width() * shown, rect.height()));
     ui.painter()
         .rect_filled(filled, CornerRadius::same(3), tint);
@@ -236,43 +271,54 @@ pub fn bar(ui: &mut Ui, id: Id, fraction: f32, tint: Color32, width: f32) {
 
 /// A centred message for a screen with nothing on it yet.
 pub fn empty(ui: &mut Ui, title: &str, body: &str) {
-    ui.add_space(36.0);
+    ui.add_space(28.0);
     ui.vertical_centered(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-        ui.painter()
-            .circle_filled(rect.center(), 28.0, theme::palette().accent_soft);
-        ui.painter()
-            .circle_filled(rect.center(), 8.0, theme::palette().accent);
+        let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(theme::RADIUS_SMALL),
+            theme::hover_fill(),
+        );
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(theme::RADIUS_SMALL),
+            Stroke::new(1.0, theme::palette().outline),
+            egui::StrokeKind::Inside,
+        );
+        draw_icon(ui, rect.center(), Icon::Plus, theme::palette().ink_soft);
         ui.add_space(12.0);
         ui.label(
             egui::RichText::new(title)
-                .size(17.0)
-                .strong()
+                .font(theme::font(Weight::SemiBold, 15.0))
                 .color(theme::palette().ink),
         );
         ui.label(theme::muted(body).size(13.5));
     });
-    ui.add_space(36.0);
+    ui.add_space(28.0);
 }
 
 /// A label on the left and a control on the right, as in a settings list.
 pub fn setting(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_min_height(ROW);
-        ui.label(egui::RichText::new(label).size(14.5));
+        ui.label(egui::RichText::new(label).size(14.0));
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
 
 /// A big number with its caption, for summaries.
 pub fn figure(ui: &mut Ui, caption: &str, value: &str) {
+    figure_tinted(ui, caption, value, theme::palette().ink);
+}
+
+/// A [`figure`] whose number is in `colour`, such as red when overspent.
+pub fn figure_tinted(ui: &mut Ui, caption: &str, value: &str, colour: Color32) {
     ui.vertical(|ui| {
-        ui.label(theme::muted(caption).size(12.5));
+        ui.label(theme::muted(caption).size(13.0));
         ui.label(
             egui::RichText::new(value)
-                .size(26.0)
-                .strong()
-                .color(theme::palette().ink),
+                .font(theme::font(Weight::SemiBold, 26.0))
+                .color(colour),
         );
     });
 }
@@ -287,11 +333,11 @@ pub fn form_error(ui: &mut Ui, error: Option<&str>) {
 
 /// A floating form, centred over the window.
 pub fn form_window(title: &str) -> egui::Window<'_> {
-    egui::Window::new(title)
+    egui::Window::new(egui::RichText::new(title).font(theme::font(Weight::SemiBold, 16.0)))
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-        .default_width(360.0)
+        .default_width(380.0)
 }
 
 /// `part` as a fraction of `whole`, or zero when there is no whole.

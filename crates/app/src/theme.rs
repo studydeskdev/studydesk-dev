@@ -1,11 +1,14 @@
-//! Colour themes with Material-style surfaces: a tonal palette, rounded
-//! containers with an outline, and state layers on hover. The user picks one
-//! in Settings; every colour is read from the chosen palette.
+//! The design system: colour themes, type, shape and the egui visuals made
+//! from them. The look follows Apple and Vercel: quiet greys, hairline
+//! borders, one blue accent, and almost no shadow. The person picks a theme
+//! in Settings, or lets it follow the system's light or dark mode; every
+//! colour is read from the chosen palette.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Visuals};
+use egui::{Color32, CornerRadius, FontFamily, FontId, Frame, Margin, Stroke, Visuals};
+use fastframe_fonts::Weight;
 
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -16,13 +19,13 @@ const fn rgb(hex: u32) -> Color32 {
 pub struct Palette {
     /// Whether egui's dark visuals are the base.
     pub dark: bool,
-    /// The window background, behind the tabs.
+    /// The page background.
     pub background: Color32,
-    /// The content sheet the selected tab merges into.
+    /// The top bar, dialogs and raised controls.
     pub surface: Color32,
     /// Cards on the sheet.
     pub card: Color32,
-    /// Input fields and the unselected tab hover.
+    /// Input fields.
     pub field: Color32,
     /// Outlines and dividers.
     pub outline: Color32,
@@ -40,7 +43,7 @@ pub struct Palette {
     pub ink: Color32,
     /// Secondary text.
     pub ink_soft: Color32,
-    /// Shared free time.
+    /// Breaks, success and money left over.
     pub free: Color32,
     /// Errors.
     pub danger: Color32,
@@ -56,6 +59,48 @@ pub struct Theme {
     pub name: &'static str,
     pub palette: Palette,
 }
+
+/// White and near-black greys with Apple's blue, after Vercel's Geist.
+const STUDYDESK_LIGHT: Palette = Palette {
+    dark: false,
+    background: rgb(0xFAFAFA),
+    surface: rgb(0xFFFFFF),
+    card: rgb(0xFFFFFF),
+    field: rgb(0xFFFFFF),
+    outline: rgb(0xEAEAEA),
+    accent: rgb(0x0071E3),
+    accent_soft: rgb(0xE8F1FD),
+    accent_deep: rgb(0x0058B0),
+    pressed: rgb(0xD3E5FB),
+    on_accent: rgb(0xFFFFFF),
+    ink: rgb(0x171717),
+    ink_soft: rgb(0x666666),
+    free: rgb(0x1F9D55),
+    danger: rgb(0xE5484D),
+    warn: rgb(0xD98E04),
+    shadow: rgb(0x000000),
+};
+
+/// Black with soft greys and Apple's dark-mode blue.
+const STUDYDESK_DARK: Palette = Palette {
+    dark: true,
+    background: rgb(0x000000),
+    surface: rgb(0x0A0A0A),
+    card: rgb(0x0A0A0A),
+    field: rgb(0x111111),
+    outline: rgb(0x262626),
+    accent: rgb(0x0A84FF),
+    accent_soft: rgb(0x0B2140),
+    accent_deep: rgb(0x52A8FF),
+    pressed: rgb(0x123461),
+    on_accent: rgb(0xFFFFFF),
+    ink: rgb(0xEDEDED),
+    ink_soft: rgb(0xA1A1A1),
+    free: rgb(0x30D158),
+    danger: rgb(0xFF6369),
+    warn: rgb(0xFFB224),
+    shadow: rgb(0x000000),
+};
 
 /// Soft pink and beige: the original look.
 const ROSE: Palette = Palette {
@@ -225,7 +270,17 @@ const KANAGAWA: Palette = Palette {
     shadow: rgb(0x000000),
 };
 
-pub static THEMES: [Theme; 8] = [
+pub static THEMES: [Theme; 10] = [
+    Theme {
+        id: "studydesk-light",
+        name: "Studydesk light",
+        palette: STUDYDESK_LIGHT,
+    },
+    Theme {
+        id: "studydesk-dark",
+        name: "Studydesk dark",
+        palette: STUDYDESK_DARK,
+    },
     Theme {
         id: "rose",
         name: "Rose",
@@ -269,13 +324,21 @@ pub static THEMES: [Theme; 8] = [
 ];
 
 /// Index into [`THEMES`] of the chosen theme.
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static CURRENT: AtomicUsize = AtomicUsize::new(LIGHT);
+/// Whether the theme follows the system: Studydesk light or dark to match.
+static FOLLOW_SYSTEM: AtomicBool = AtomicBool::new(true);
+
+const LIGHT: usize = 0;
+const DARK: usize = 1;
+
+/// The id stored when the theme follows the system.
+pub const SYSTEM: &str = "system";
 
 /// How long switching themes takes, in seconds.
 const FADE: f64 = 0.45;
 
 /// The colours on screen: the chosen palette, or a blend while fading to it.
-static SHOWN: Mutex<Palette> = Mutex::new(ROSE);
+static SHOWN: Mutex<Palette> = Mutex::new(STUDYDESK_LIGHT);
 /// The palette a fade started from, and when, in egui time.
 static FADING: Mutex<Option<(Palette, f64)>> = Mutex::new(None);
 
@@ -305,9 +368,19 @@ impl Palette {
     }
 }
 
-/// The chosen theme.
+/// The theme in use. While following the system, the light or dark one.
 pub fn current() -> &'static Theme {
     &THEMES[CURRENT.load(Ordering::Relaxed)]
+}
+
+/// The id to show and store for the choice: [`SYSTEM`] while following the
+/// system, otherwise the theme's own.
+pub fn chosen_id() -> &'static str {
+    if FOLLOW_SYSTEM.load(Ordering::Relaxed) {
+        SYSTEM
+    } else {
+        current().id
+    }
 }
 
 /// The colours on screen.
@@ -325,10 +398,21 @@ fn position(id: &str) -> Option<usize> {
     THEMES.iter().position(|theme| theme.id == id)
 }
 
-/// Makes the theme with this id the one in use, at once. Unknown ids are
-/// ignored.
+/// The light or dark Studydesk theme, whichever the system asks for.
+fn system_index(ctx: Option<&egui::Context>) -> usize {
+    match ctx.and_then(egui::Context::system_theme) {
+        Some(egui::Theme::Dark) => DARK,
+        _ => LIGHT,
+    }
+}
+
+/// Makes the theme with this id the one in use, at once. [`SYSTEM`] follows
+/// the system; unknown ids are ignored.
 pub fn select(id: &str) {
-    if let Some(index) = position(id) {
+    if id == SYSTEM {
+        FOLLOW_SYSTEM.store(true, Ordering::Relaxed);
+    } else if let Some(index) = position(id) {
+        FOLLOW_SYSTEM.store(false, Ordering::Relaxed);
         CURRENT.store(index, Ordering::Relaxed);
         show(THEMES[index].palette);
     }
@@ -336,9 +420,20 @@ pub fn select(id: &str) {
 
 /// Fades from the colours on screen to the theme with this id.
 pub fn fade_to(ctx: &egui::Context, id: &str) {
-    let Some(index) = position(id) else {
-        return;
+    let index = if id == SYSTEM {
+        FOLLOW_SYSTEM.store(true, Ordering::Relaxed);
+        system_index(Some(ctx))
+    } else {
+        let Some(index) = position(id) else {
+            return;
+        };
+        FOLLOW_SYSTEM.store(false, Ordering::Relaxed);
+        index
     };
+    start_fade(ctx, index);
+}
+
+fn start_fade(ctx: &egui::Context, index: usize) {
     let from = palette();
     CURRENT.store(index, Ordering::Relaxed);
     if let Ok(mut fading) = FADING.lock() {
@@ -347,8 +442,15 @@ pub fn fade_to(ctx: &egui::Context, id: &str) {
     ctx.request_repaint();
 }
 
-/// Moves a fade forward. Call once per frame, before drawing.
+/// Follows the system's light or dark mode, and moves a fade forward. Call
+/// once per frame, before drawing.
 pub fn animate(ctx: &egui::Context) {
+    if FOLLOW_SYSTEM.load(Ordering::Relaxed) {
+        let wanted = system_index(Some(ctx));
+        if wanted != CURRENT.load(Ordering::Relaxed) {
+            start_fade(ctx, wanted);
+        }
+    }
     let Some((from, start)) = FADING.lock().ok().and_then(|fading| *fading) else {
         return;
     };
@@ -366,50 +468,91 @@ pub fn animate(ctx: &egui::Context) {
     set_visuals(ctx);
 }
 
-/// Colours for classes, sessions and group members.
+/// Colours for classes and subjects: Apple's system colours, which read on
+/// light and dark alike.
 pub const PALETTE: [Color32; 6] = [
-    rgb(0xD98BA0),
-    rgb(0xE7B89A),
-    rgb(0xB7C9A8),
-    rgb(0xC7B3D6),
-    rgb(0xA9C4D9),
-    rgb(0xE3C78F),
+    rgb(0x0A84FF),
+    rgb(0x30B158),
+    rgb(0xFF9F0A),
+    rgb(0xBF5AF2),
+    rgb(0xFF375F),
+    rgb(0x40C8E0),
 ];
 /// The same palette as hex, for storing a class colour.
 pub const PALETTE_HEX: [&str; 6] = [
-    "#D98BA0", "#E7B89A", "#B7C9A8", "#C7B3D6", "#A9C4D9", "#E3C78F",
+    "#0A84FF", "#30B158", "#FF9F0A", "#BF5AF2", "#FF375F", "#40C8E0",
 ];
 
-/// Nunito, a rounded variable face. SIL Open Font License 1.1: the licence
-/// ships beside it as `assets/fonts/Nunito-OFL.txt`.
-const NUNITO: &[u8] = include_bytes!("../../../assets/fonts/Nunito.ttf");
+// ----- type -----
 
-/// Draws the interface with Nunito instead of Inter, a step heavier at
-/// every weight so text reads bold and soft. Its figures are tabular, so the
-/// timer keeps its width as it counts.
-pub fn rounded_fonts(fonts: &mut egui::FontDefinitions) {
-    let weights = [600.0, 700.0, 800.0, 900.0];
-    for (weight, wght) in fastframe_fonts::Weight::ALL.into_iter().zip(weights) {
+/// Geist, Vercel's interface face, and Geist Mono for figures that count.
+/// SIL Open Font License 1.1: the licence ships beside them as
+/// `assets/fonts/Geist-OFL.txt`.
+const GEIST: &[u8] = include_bytes!("../../../assets/fonts/Geist.ttf");
+const GEIST_MONO: &[u8] = include_bytes!("../../../assets/fonts/GeistMono.ttf");
+const MONO_NAME: &str = "geist-mono";
+
+/// Geist Mono as egui's monospace face, for `FontSetup::monospace`.
+pub fn geist_mono() -> fastframe_fonts::Monospace {
+    fastframe_fonts::Monospace::Font {
+        name: MONO_NAME.to_owned(),
+        data: std::sync::Arc::new(egui::FontData::from_static(GEIST_MONO)),
+    }
+}
+
+/// Draws every interface weight with Geist instead of Inter.
+pub fn geist_fonts(fonts: &mut egui::FontDefinitions) {
+    for weight in Weight::ALL {
         if !fonts.font_data.contains_key(weight.name()) {
             continue;
         }
-        let mut face = egui::FontData::from_static(NUNITO);
-        face.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", wght)]);
+        let mut face = egui::FontData::from_static(GEIST);
+        face.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", weight.value())]);
         fonts
             .font_data
             .insert(weight.name().to_owned(), std::sync::Arc::new(face));
     }
 }
 
-pub const RADIUS: u8 = 16;
-pub const RADIUS_SMALL: u8 = 10;
+/// Geist at `size` in a weight: medium for labels, semibold for titles.
+pub fn font(weight: Weight, size: f32) -> FontId {
+    weight.font_id(size)
+}
+
+/// Geist Mono at `size`, for times, money and the timer: its figures all
+/// have the same width, so counting never shifts the text.
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+// ----- shape -----
+
+/// Cards and dialogs.
+pub const RADIUS: u8 = 12;
+/// Buttons, fields and rows.
+pub const RADIUS_SMALL: u8 = 8;
 
 pub fn apply(ctx: &egui::Context) {
+    if FOLLOW_SYSTEM.load(Ordering::Relaxed) {
+        let index = system_index(Some(ctx));
+        CURRENT.store(index, Ordering::Relaxed);
+        show(THEMES[index].palette);
+    }
     set_visuals(ctx);
     ctx.all_styles_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-        style.spacing.button_padding = egui::vec2(14.0, 7.0);
-        style.spacing.interact_size.y = 30.0;
+        use egui::TextStyle;
+        style.text_styles = [
+            (TextStyle::Small, FontId::proportional(12.0)),
+            (TextStyle::Body, FontId::proportional(14.0)),
+            (TextStyle::Button, FontId::proportional(14.0)),
+            (TextStyle::Heading, font(Weight::SemiBold, 20.0)),
+            (TextStyle::Monospace, mono(13.0)),
+        ]
+        .into();
+        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        style.spacing.button_padding = egui::vec2(12.0, 6.0);
+        style.spacing.interact_size.y = 32.0;
+        style.spacing.window_margin = Margin::same(20);
         style.scroll_animation =
             egui::style::ScrollAnimation::new(2200.0, egui::Rangef::new(0.18, 0.45));
     });
@@ -437,17 +580,23 @@ fn set_visuals(ctx: &egui::Context) {
 
 fn visuals(palette: &Palette, mut visuals: Visuals) -> Visuals {
     let radius = CornerRadius::same(RADIUS_SMALL);
+    let hover = hover_fill_of(palette);
 
     visuals.override_text_color = Some(palette.ink);
     visuals.window_fill = palette.surface;
+    visuals.window_stroke = Stroke::new(1.0, palette.outline);
+    visuals.window_shadow = shadow(palette, 8, 32, if palette.dark { 160 } else { 28 });
+    visuals.popup_shadow = shadow(palette, 4, 16, if palette.dark { 140 } else { 22 });
     visuals.panel_fill = palette.background;
     visuals.extreme_bg_color = palette.field;
     visuals.faint_bg_color = palette.card;
+    visuals.code_bg_color = hover;
     visuals.hyperlink_color = palette.accent;
     visuals.warn_fg_color = palette.warn;
     visuals.error_fg_color = palette.danger;
-    visuals.selection.bg_fill = palette.accent_soft;
-    visuals.selection.stroke = Stroke::new(1.0, palette.accent_deep);
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.22);
+    visuals.selection.stroke = Stroke::new(1.0, palette.accent);
+    visuals.text_cursor.stroke = Stroke::new(1.5, palette.accent);
     visuals.window_corner_radius = CornerRadius::same(RADIUS);
     visuals.menu_corner_radius = CornerRadius::same(RADIUS_SMALL);
 
@@ -458,63 +607,57 @@ fn visuals(palette: &Palette, mut visuals: Visuals) -> Visuals {
     widgets.noninteractive.fg_stroke = Stroke::new(1.0, palette.ink);
     widgets.noninteractive.corner_radius = radius;
 
-    widgets.inactive.bg_fill = palette.accent_soft.gamma_multiply(0.55);
-    widgets.inactive.weak_bg_fill = palette.accent_soft.gamma_multiply(0.55);
+    // Controls at rest: the field colour with a hairline, like a Geist input.
+    widgets.inactive.bg_fill = palette.field;
+    widgets.inactive.weak_bg_fill = palette.field;
     widgets.inactive.bg_stroke = Stroke::new(1.0, palette.outline);
-    widgets.inactive.fg_stroke = Stroke::new(1.0, palette.accent_deep);
+    widgets.inactive.fg_stroke = Stroke::new(1.0, palette.ink);
     widgets.inactive.corner_radius = radius;
+    widgets.inactive.expansion = 0.0;
 
-    widgets.hovered.bg_fill = palette.accent_soft;
-    widgets.hovered.weak_bg_fill = palette.accent_soft;
-    widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent);
-    widgets.hovered.fg_stroke = Stroke::new(1.5, palette.accent_deep);
+    widgets.hovered.bg_fill = crate::motion::mix(palette.field, palette.ink, 0.05);
+    widgets.hovered.weak_bg_fill = crate::motion::mix(palette.field, palette.ink, 0.05);
+    widgets.hovered.bg_stroke = Stroke::new(1.0, palette.ink_soft.gamma_multiply(0.6));
+    widgets.hovered.fg_stroke = Stroke::new(1.0, palette.ink);
     widgets.hovered.corner_radius = radius;
-    widgets.hovered.expansion = 1.0;
+    widgets.hovered.expansion = 0.0;
 
-    widgets.active.bg_fill = palette.pressed;
-    widgets.active.weak_bg_fill = palette.pressed;
-    widgets.active.bg_stroke = Stroke::new(1.0, palette.accent);
-    widgets.active.fg_stroke = Stroke::new(1.5, palette.accent_deep);
+    widgets.active.bg_fill = crate::motion::mix(palette.field, palette.ink, 0.1);
+    widgets.active.weak_bg_fill = crate::motion::mix(palette.field, palette.ink, 0.1);
+    widgets.active.bg_stroke = Stroke::new(1.0, palette.ink_soft);
+    widgets.active.fg_stroke = Stroke::new(1.0, palette.ink);
     widgets.active.corner_radius = radius;
+    widgets.active.expansion = 0.0;
 
     widgets.open = widgets.hovered;
     visuals
 }
 
-/// The sheet under the tabs. It is square on top so the selected tab can
-/// join it, and rounded everywhere else.
-pub fn sheet() -> Frame {
-    let palette = palette();
-    Frame::NONE
-        .shadow(soft_shadow(14, 22))
-        .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.outline))
-        .corner_radius(CornerRadius {
-            nw: 0,
-            ne: RADIUS,
-            sw: RADIUS,
-            se: RADIUS,
-        })
-        .inner_margin(Margin::same(24))
+/// A faint wash of the text colour: the hover and pressed layer on any
+/// background, in every theme.
+pub fn hover_fill() -> Color32 {
+    hover_fill_of(&palette())
 }
 
-/// A rounded group of related controls on the sheet.
+fn hover_fill_of(palette: &Palette) -> Color32 {
+    crate::motion::mix(palette.background, palette.ink, 0.06)
+}
+
+/// A card: the card colour, a hairline outline and the barest lift.
 pub fn card() -> Frame {
     let palette = palette();
     Frame::NONE
-        .shadow(soft_shadow(6, 10))
+        .shadow(shadow(&palette, 1, 2, if palette.dark { 0 } else { 10 }))
         .fill(palette.card)
         .stroke(Stroke::new(1.0, palette.outline))
         .corner_radius(RADIUS)
-        .inner_margin(Margin::same(16))
+        .inner_margin(Margin::same(20))
 }
 
-/// A diffuse shadow in the warm tone of the palette: the lift that makes
-/// cards feel like they float above the sheet.
-fn soft_shadow(blur: u8, alpha: u8) -> egui::epaint::Shadow {
-    let base = palette().shadow;
+fn shadow(palette: &Palette, offset: i8, blur: u8, alpha: u8) -> egui::epaint::Shadow {
+    let base = palette.shadow;
     egui::epaint::Shadow {
-        offset: [0, 4],
+        offset: [0, offset],
         blur,
         spread: 0,
         color: Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), alpha),
@@ -526,36 +669,36 @@ pub fn muted(text: impl Into<String>) -> egui::RichText {
 }
 
 /// A row of colour swatches to pick from. Returns true when one is chosen.
-/// The chosen one springs up a little.
+/// The chosen one gets a ring.
 pub fn swatches(ui: &mut egui::Ui, chosen: &mut String) -> bool {
     let mut changed = false;
-    let accent_deep = palette().accent_deep;
+    let ink = palette().ink;
     ui.horizontal(|ui| {
         for (index, (colour, hex)) in PALETTE.iter().zip(PALETTE_HEX).enumerate() {
             let selected = chosen.eq_ignore_ascii_case(hex);
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-            let grow = crate::motion::tween(
+            let ring = crate::motion::tween(
                 ui,
                 egui::Id::new(("studydesk.swatch", index)),
                 f32::from(u8::from(selected)),
-                0.4,
-                crate::motion::ease_out_back,
+                0.2,
+                crate::motion::ease_out,
             );
             let hover = crate::motion::tween(
                 ui,
                 response.id.with("hover"),
                 f32::from(u8::from(response.hovered())),
-                0.2,
-                crate::motion::ease_in_out,
+                0.15,
+                crate::motion::ease_out,
             );
-            let radius = 10.0 + 1.5 * hover + 1.0 * grow.clamp(0.0, 1.2);
-            ui.painter().circle_filled(rect.center(), radius, *colour);
-            if grow > 0.01 {
+            ui.painter()
+                .circle_filled(rect.center(), 9.0 + hover, *colour);
+            if ring > 0.01 {
                 ui.painter().circle_stroke(
                     rect.center(),
-                    radius + 3.0 * grow.clamp(0.0, 1.0),
-                    Stroke::new(1.5, accent_deep.gamma_multiply(grow.clamp(0.0, 1.0))),
+                    11.5,
+                    Stroke::new(1.5, ink.gamma_multiply(ring)),
                 );
             }
             if response.clicked() {

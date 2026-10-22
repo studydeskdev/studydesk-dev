@@ -85,10 +85,12 @@ fn main() -> eframe::Result {
             "Studydesk",
             options,
             Box::new(move |cc| {
-                // Rounded Nunito plus system fonts, hinted and antialiased like
-                // the desktop.
-                let mut fonts = FontSetup::default().definitions();
-                theme::rounded_fonts(&mut fonts);
+                // Geist and Geist Mono plus system fonts, hinted and
+                // antialiased like the desktop.
+                let mut fonts = FontSetup::default()
+                    .monospace(theme::geist_mono())
+                    .definitions();
+                theme::geist_fonts(&mut fonts);
                 fastframe_text::detect().apply_to(&mut fonts);
                 cc.egui_ctx.set_fonts(fonts);
                 theme::apply(&cc.egui_ctx);

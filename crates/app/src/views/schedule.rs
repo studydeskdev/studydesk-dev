@@ -1,7 +1,6 @@
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use egui::vec2;
-use studydesk_core::availability::Interval;
-use studydesk_core::schedule::{self, Class, OneOff};
+use studydesk_core::schedule::{self, Class, Occurrence, OneOff, Source};
 
 use super::week::{self, Block};
 use crate::kit::{self, Icon};
@@ -19,7 +18,7 @@ const WEEKDAYS: [&str; 7] = [
     "Saturday",
     "Sunday",
 ];
-const EXAM_COLOUR: &str = "#E07A6F";
+const EXAM_COLOUR: &str = "#FF453A";
 
 pub struct Schedule {
     class_open: bool,
@@ -105,7 +104,7 @@ impl Schedule {
         self.exam_window(ui, app);
     }
 
-    fn open_class(&mut self) {
+    pub fn open_class(&mut self) {
         self.class = blank_class();
         self.class_start = "09:00".into();
         self.class_end = "10:00".into();
@@ -255,7 +254,7 @@ impl Schedule {
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.class.title)
+                    kit::field(&mut self.class.title)
                         .hint_text("Algebra II")
                         .desired_width(f32::INFINITY),
                 );
@@ -271,12 +270,12 @@ impl Schedule {
                         });
                 });
                 kit::setting(ui, "From", |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.class_start).desired_width(70.0));
+                    ui.add(kit::field(&mut self.class_start).desired_width(70.0));
                     ui.label("to");
-                    ui.add(egui::TextEdit::singleline(&mut self.class_end).desired_width(70.0));
+                    ui.add(kit::field(&mut self.class_end).desired_width(70.0));
                 });
                 kit::setting(ui, "Room", |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.class.room).desired_width(170.0));
+                    ui.add(kit::field(&mut self.class.room).desired_width(170.0));
                 });
                 ui.add_space(8.0);
                 theme::swatches(ui, &mut self.class.colour);
@@ -307,21 +306,21 @@ impl Schedule {
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.exam.title)
+                    kit::field(&mut self.exam.title)
                         .hint_text("Chemistry exam")
                         .desired_width(f32::INFINITY),
                 );
                 ui.add_space(10.0);
                 kit::setting(ui, "Starts", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.exam_start)
+                        kit::field(&mut self.exam_start)
                             .hint_text("2026-10-24 09:00")
                             .desired_width(170.0),
                     );
                 });
                 kit::setting(ui, "Ends", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.exam_end)
+                        kit::field(&mut self.exam_end)
                             .hint_text("2026-10-24 11:00")
                             .desired_width(170.0),
                     );
@@ -402,52 +401,62 @@ impl Schedule {
     fn week(&mut self, ui: &mut egui::Ui, app: &AppState) {
         let today = Local::now().date_naive();
         let monday = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
-
-        let mut blocks = Vec::new();
-        for offset in 0..7 {
-            let day = monday + Duration::days(offset);
-            for class in app
-                .cache
-                .classes
-                .iter()
-                .filter(|class| i64::from(class.weekday) == offset)
-            {
-                if let Some(interval) =
-                    Interval::new(day.and_time(class.start), day.and_time(class.end))
-                {
-                    blocks.push(Block {
-                        interval,
-                        colour: theme::colour_from_hex(&class.colour),
-                        label: class.title.clone(),
-                    });
+        let found = schedule::occurrences(&app.cache.classes, &app.cache.one_offs, monday, 7);
+        let blocks: Vec<Block> = found
+            .iter()
+            .map(|occurrence| {
+                let time = format!(
+                    "{}–{}",
+                    occurrence.interval.start.format(TIME),
+                    occurrence.interval.end.format(TIME)
+                );
+                match occurrence.source {
+                    Source::Class(index) => {
+                        let class = &app.cache.classes[index];
+                        let detail = if class.room.is_empty() {
+                            time
+                        } else {
+                            format!("{time} · {}", class.room)
+                        };
+                        Block {
+                            interval: occurrence.interval,
+                            colour: theme::colour_from_hex(&class.colour),
+                            label: class.title.clone(),
+                            detail,
+                        }
+                    }
+                    Source::OneOff(index) => Block {
+                        interval: occurrence.interval,
+                        colour: theme::colour_from_hex(EXAM_COLOUR),
+                        label: app.cache.one_offs[index].title.clone(),
+                        detail: time,
+                    },
                 }
-            }
-        }
-        for item in app.cache.one_offs.iter().filter(|item| !item.done) {
-            if let Some(interval) = Interval::new(item.start, item.end) {
-                blocks.push(Block {
-                    interval,
-                    colour: theme::colour_from_hex(EXAM_COLOUR),
-                    label: item.title.clone(),
-                });
-            }
-        }
+            })
+            .collect();
 
         kit::section(ui, "This week");
-        let hours = schedule_hours(&app.cache.classes);
-        week::draw(ui, monday, 7, hours, &blocks, 420.0);
+        ui.add_space(4.0);
+        let hours = schedule_hours(&found);
+        week::draw(ui, monday, 7, hours, &blocks, 480.0);
     }
 }
 
-/// The hours the week grid covers: at least 07:00 to 23:00, stretched to
-/// include every class.
-fn schedule_hours(classes: &[Class]) -> (u32, u32) {
+/// The hours the week grid covers: at least 07:00 to 22:00, stretched to
+/// include everything on it.
+fn schedule_hours(found: &[Occurrence]) -> (u32, u32) {
     let mut first = 7;
-    let mut last = 23;
-    for class in classes {
-        first = first.min(class.start.hour());
-        let end = class.end.hour() + u32::from(class.end.minute() > 0);
-        last = last.max(end.min(23));
+    let mut last = 22;
+    for occurrence in found {
+        let (start, end) = (occurrence.interval.start, occurrence.interval.end);
+        if start.date() == end.date() {
+            first = first.min(start.hour());
+            last = last.max(end.hour() + u32::from(end.minute() > 0));
+        } else {
+            // Runs past midnight: the whole day is needed.
+            first = 0;
+            last = 24;
+        }
     }
-    (first, last.max(first + 1))
+    (first, last.clamp(first + 1, 24))
 }
