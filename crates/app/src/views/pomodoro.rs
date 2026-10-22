@@ -34,6 +34,14 @@ impl Pomodoro {
             ui.with_layout(Layout::top_down(Align::Min), |ui| self.stats(ui, app));
         });
 
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(COLUMN);
+            ui.add_space(kit::GAP);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                kit::card(ui, |ui| heatmap(ui, app));
+            });
+        });
+
         self.durations_window(ui, app);
     }
 
@@ -142,9 +150,9 @@ impl Pomodoro {
 
         kit::card(ui, |ui| {
             ui.horizontal(|ui| {
-                let half = (ui.available_width() / 2.0).max(0.0);
+                let third = (ui.available_width() / 3.0).max(0.0);
                 ui.vertical(|ui| {
-                    ui.set_width(half);
+                    ui.set_width(third);
                     let shown = motion::tween(
                         ui,
                         Id::new("stat.today"),
@@ -155,11 +163,43 @@ impl Pomodoro {
                     kit::figure(ui, "Today", &format!("{} min", shown.round() as u32));
                 });
                 ui.vertical(|ui| {
+                    ui.set_width(third);
                     let shown =
                         motion::tween(ui, Id::new("stat.week"), week as f32, 0.9, motion::ease_out);
                     kit::figure(ui, "Last 7 days", &format!("{} min", shown.round() as u32));
                 });
+                ui.vertical(|ui| {
+                    let days = app.cache.streak;
+                    let text = match days {
+                        1 => "1 day".to_string(),
+                        days => format!("{days} days"),
+                    };
+                    kit::figure(ui, "Streak", &text);
+                });
             });
+
+            // Today against the daily goal.
+            ui.add_space(14.0);
+            let goal = app.daily_goal.max(1);
+            let tint = if today >= goal {
+                theme::palette().free
+            } else {
+                theme::palette().accent
+            };
+            kit::bar(
+                ui,
+                Id::new("stat.goal"),
+                today as f32 / goal as f32,
+                tint,
+                ui.available_width(),
+            );
+            ui.add_space(2.0);
+            let caption = if today >= goal {
+                format!("Daily goal of {goal} min reached")
+            } else {
+                format!("{} min to go to the daily goal of {goal} min", goal - today)
+            };
+            ui.label(theme::muted(caption).size(12.5));
 
             if app.cache.week_minutes.is_empty() {
                 return;
@@ -181,10 +221,15 @@ impl Pomodoro {
                     subject.as_str()
                 };
                 ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        vec2(150.0, 20.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| ui.label(name),
+                    // A fixed column, so every bar starts at the same place;
+                    // long names stop at its edge.
+                    let (label, _) = ui.allocate_exact_size(vec2(150.0, 20.0), Sense::hover());
+                    ui.painter_at(label.shrink2(vec2(0.0, -4.0))).text(
+                        label.left_center(),
+                        Align2::LEFT_CENTER,
+                        name,
+                        egui::FontId::proportional(14.0),
+                        theme::palette().ink,
                     );
                     kit::bar(
                         ui,
@@ -241,6 +286,20 @@ impl Pomodoro {
                     changed |= ui
                         .add(egui::DragValue::new(&mut cycle).range(1..=12))
                         .changed();
+                });
+                kit::setting(ui, "Daily goal", |ui| {
+                    let mut goal = app.daily_goal;
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut goal)
+                                .range(10..=600)
+                                .speed(1.0)
+                                .suffix(" min"),
+                        )
+                        .changed()
+                    {
+                        app.set_daily_goal(goal);
+                    }
                 });
                 kit::setting(ui, "Start the next phase automatically", |ui| {
                     let mut auto_start = app.auto_start;
@@ -300,9 +359,114 @@ fn subject_chips(ui: &mut egui::Ui, app: &mut AppState) {
     ui.horizontal(|ui| {
         ui.add_space(((ui.available_width() - widths) / 2.0).max(0.0));
         for subject in picks {
-            if ui.add(widgets::chip(&subject)).clicked() {
+            if ui.add(widgets::secondary(&subject).small()).clicked() {
                 app.subject = subject;
             }
         }
     });
+}
+
+/// Focus per day for the last half year, one column per week, Monday at the
+/// top. Darker squares are more minutes; a full one met the daily goal.
+fn heatmap(ui: &mut egui::Ui, app: &AppState) {
+    use crate::state::{HEATMAP_WEEKS, heatmap_start};
+    use chrono::{Datelike, Duration as Days, Local};
+
+    const CELL: f32 = 13.0;
+    const GAP: f32 = 3.0;
+    const LABELS: f32 = 28.0;
+    let palette = theme::palette();
+    let today = Local::now().date_naive();
+    let start = heatmap_start(today);
+    let total: u32 = app
+        .cache
+        .day_minutes
+        .iter()
+        .map(|(_, minutes)| minutes)
+        .sum();
+
+    ui.horizontal(|ui| {
+        kit::section(ui, "Last six months");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(theme::muted(format!("{} h in all", total / 60)).size(12.5));
+        });
+    });
+    ui.add_space(4.0);
+
+    let width = LABELS + HEATMAP_WEEKS as f32 * (CELL + GAP);
+    let height = 16.0 + 7.0 * (CELL + GAP);
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let area = egui::Rect::from_min_size(
+        egui::pos2(row.center().x - width / 2.0, row.top()),
+        vec2(width, height),
+    );
+    let grid_top = area.top() + 16.0;
+    let painter = ui.painter_at(area);
+    for (row, name) in [(0, "Mon"), (2, "Wed"), (4, "Fri")] {
+        painter.text(
+            egui::pos2(
+                area.left(),
+                grid_top + row as f32 * (CELL + GAP) + CELL / 2.0,
+            ),
+            Align2::LEFT_CENTER,
+            name,
+            egui::FontId::proportional(10.5),
+            palette.ink_soft,
+        );
+    }
+
+    let goal = app.daily_goal.max(1);
+    let empty = crate::motion::mix(palette.card, palette.ink, 0.07);
+    let mut last_label_x = f32::NEG_INFINITY;
+    for week in 0..HEATMAP_WEEKS {
+        let x = area.left() + LABELS + week as f32 * (CELL + GAP);
+        let monday = start + Days::weeks(week);
+        // Name each month above the week its first Monday falls in, unless
+        // that would run into the name before it.
+        if monday.day() <= 7 && x - last_label_x >= 3.0 * (CELL + GAP) {
+            last_label_x = x;
+            painter.text(
+                egui::pos2(x, area.top()),
+                Align2::LEFT_TOP,
+                monday.format("%b").to_string(),
+                egui::FontId::proportional(10.5),
+                palette.ink_soft,
+            );
+        }
+        for row in 0..7 {
+            let day = monday + Days::days(row);
+            if day > today {
+                break;
+            }
+            let minutes = app
+                .cache
+                .day_minutes
+                .iter()
+                .find(|(date, _)| *date == day)
+                .map_or(0, |(_, minutes)| *minutes);
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(x, grid_top + row as f32 * (CELL + GAP)),
+                vec2(CELL, CELL),
+            );
+            let level = minutes as f32 / goal as f32;
+            let fill = if minutes == 0 {
+                empty
+            } else {
+                // Four steps, from a quarter of the goal to all of it.
+                let step = (level * 4.0).ceil().clamp(1.0, 4.0);
+                palette.accent.gamma_multiply(0.25 * step)
+            };
+            painter.rect_filled(rect, egui::CornerRadius::same(3), fill);
+            if day == today {
+                painter.rect_stroke(
+                    rect,
+                    egui::CornerRadius::same(3),
+                    Stroke::new(1.0, palette.ink_soft),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            let response = ui.interact(rect, Id::new(("heat", week, row)), Sense::hover());
+            response.on_hover_text(format!("{} · {minutes} min", day.format("%a %-d %b")));
+        }
+    }
 }

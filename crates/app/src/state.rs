@@ -23,6 +23,8 @@ use crate::theme;
 
 /// Warn this long before a class starts.
 const CLASS_REMINDER: ChronoDuration = ChronoDuration::minutes(5);
+/// Weeks of focus history the heatmap shows.
+pub const HEATMAP_WEEKS: i64 = 26;
 /// Shorter focus than this is not worth a line in the stats.
 const MIN_RECORDED_SECS: u32 = 60;
 
@@ -114,6 +116,10 @@ pub struct Cache {
     /// Subjects to suggest on Focus: earlier sessions' and the classes'.
     pub subjects: Vec<String>,
     pub today_minutes: Vec<(String, u32)>,
+    /// Focus minutes per day since [`heatmap_start`], for the heatmap.
+    pub day_minutes: Vec<(NaiveDate, u32)>,
+    /// Days in a row that met the daily goal.
+    pub streak: u32,
     pub week_minutes: Vec<(String, u32)>,
 }
 
@@ -133,6 +139,8 @@ pub struct AppState {
     pub subject: String,
     /// Start the next phase as soon as one ends, instead of waiting.
     pub auto_start: bool,
+    /// Minutes of focus a day to aim for.
+    pub daily_goal: u32,
     pub last_tick: Instant,
     pub reminded: HashSet<(i64, NaiveDate)>,
     pub toast: Option<Toast>,
@@ -158,6 +166,7 @@ impl AppState {
             .unwrap_or(Tab::Pomodoro);
         let subject = settings::get(&db, "focus.subject")?.unwrap_or_default();
         let auto_start = settings::get(&db, "focus.auto_start")?.as_deref() == Some("1");
+        let daily_goal = read_u32(&db, "focus.daily_goal", 120)?;
         let mut state = Self {
             db,
             dirs,
@@ -173,6 +182,7 @@ impl AppState {
             pomodoro,
             subject,
             auto_start,
+            daily_goal,
             last_tick: Instant::now(),
             reminded: HashSet::new(),
             toast: None,
@@ -236,6 +246,14 @@ impl AppState {
         } else {
             self.start_timer();
         }
+    }
+
+    pub fn set_daily_goal(&mut self, minutes: u32) {
+        self.daily_goal = minutes;
+        if let Err(error) = settings::set(&self.db, "focus.daily_goal", &minutes.to_string()) {
+            self.report("Could not save settings", error);
+        }
+        self.reload_stats();
     }
 
     pub fn set_auto_start(&mut self, on: bool) {
@@ -404,12 +422,15 @@ impl AppState {
             Ok((
                 pomodoro::minutes_by_subject(&self.db, midnight)?,
                 pomodoro::minutes_by_subject(&self.db, week_start)?,
+                pomodoro::minutes_per_day(&self.db, heatmap_start(today))?,
             ))
         })();
         match loaded {
-            Ok((today_rows, week_rows)) => {
+            Ok((today_rows, week_rows, days)) => {
                 self.cache.today_minutes = today_rows;
                 self.cache.week_minutes = week_rows;
+                self.cache.streak = pomodoro::streak(&days, self.daily_goal, today);
+                self.cache.day_minutes = days;
                 self.cache.stats_day = Some(today);
             }
             Err(error) => self.report("Could not read stats", error),
@@ -539,6 +560,13 @@ impl Resident for AppState {
     }
 
     fn shutdown(&mut self) {}
+}
+
+/// The Monday the heatmap starts on: [`HEATMAP_WEEKS`] weeks, ending with
+/// this one.
+pub fn heatmap_start(today: NaiveDate) -> NaiveDate {
+    let monday = today - ChronoDuration::days(i64::from(today.weekday().num_days_from_monday()));
+    monday - ChronoDuration::weeks(HEATMAP_WEEKS - 1)
 }
 
 fn current_month() -> (i32, u32) {

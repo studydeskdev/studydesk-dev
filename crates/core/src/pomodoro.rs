@@ -1,7 +1,7 @@
 //! The pomodoro cycle: work, short break, and a long break after every
 //! `cycle` work phases. Pure state, so the app drives it with elapsed time.
 
-use chrono::{Local, NaiveDateTime};
+use chrono::{Duration as Days, Local, NaiveDate, NaiveDateTime};
 use rusqlite::params;
 use std::time::Duration;
 
@@ -195,6 +195,51 @@ pub fn subjects(db: &Db) -> Result<Vec<String>> {
     rows.collect()
 }
 
+/// Minutes of finished work on each day since `since`, oldest first. Days
+/// without any are left out.
+pub fn minutes_per_day(db: &Db, since: NaiveDate) -> Result<Vec<(NaiveDate, u32)>> {
+    let mut stmt = db.conn().prepare(
+        "SELECT substr(finished_at, 1, 10) AS day, SUM(seconds) FROM pomodoro_sessions
+         WHERE finished_at >= ?1 GROUP BY day ORDER BY day",
+    )?;
+    let start = format_datetime(since.and_hms_opt(0, 0, 0).unwrap_or_default());
+    let rows = stmt.query_map([start], |row| {
+        let day: String = row.get(0)?;
+        let seconds: i64 = row.get(1)?;
+        Ok((day, (seconds / 60) as u32))
+    })?;
+    let mut days = Vec::new();
+    for row in rows {
+        let (day, minutes) = row?;
+        if let Ok(day) = NaiveDate::parse_from_str(&day, "%Y-%m-%d") {
+            days.push((day, minutes));
+        }
+    }
+    Ok(days)
+}
+
+/// Days in a row, up to `today`, with at least `goal` minutes of focus.
+/// Today only counts once its goal is met, and not meeting it yet does not
+/// break the streak.
+pub fn streak(days: &[(NaiveDate, u32)], goal: u32, today: NaiveDate) -> u32 {
+    let goal = goal.max(1);
+    let met = |day: NaiveDate| {
+        days.iter()
+            .any(|(date, minutes)| *date == day && *minutes >= goal)
+    };
+    let mut day = if met(today) {
+        today
+    } else {
+        today - Days::days(1)
+    };
+    let mut count = 0;
+    while met(day) {
+        count += 1;
+        day -= Days::days(1);
+    }
+    count
+}
+
 /// Minutes of finished work today, local time.
 pub fn minutes_today(db: &Db) -> Result<u32> {
     let midnight = Local::now()
@@ -335,5 +380,42 @@ mod tests {
         record_work(&db, at("2026-10-03 09:00"), 1500, "Physics").unwrap();
         record_work(&db, at("2026-10-04 09:00"), 1500, "").unwrap();
         assert_eq!(subjects(&db).unwrap(), ["Physics", "Algebra"]);
+    }
+
+    #[test]
+    fn minutes_add_up_per_day() {
+        let db = Db::in_memory().unwrap();
+        let at = |text: &str| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap();
+        record_work(&db, at("2026-10-01 09:00"), 1500, "").unwrap();
+        record_work(&db, at("2026-10-01 18:00"), 600, "").unwrap();
+        record_work(&db, at("2026-10-03 09:00"), 1500, "").unwrap();
+        record_work(&db, at("2026-09-30 23:00"), 1500, "").unwrap();
+        let day = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        assert_eq!(
+            minutes_per_day(&db, day("2026-10-01")).unwrap(),
+            vec![(day("2026-10-01"), 35), (day("2026-10-03"), 25)]
+        );
+    }
+
+    #[test]
+    fn streak_counts_days_in_a_row_that_met_the_goal() {
+        let today = NaiveDate::from_ymd_opt(2026, 10, 22).unwrap();
+        let ago = |n: i64| today - Days::days(n);
+        let days = vec![
+            (ago(5), 120),
+            (ago(3), 60),
+            (ago(2), 130),
+            (ago(1), 125),
+            (ago(0), 30),
+        ];
+        // Today is not met yet, which does not break the run of two.
+        assert_eq!(streak(&days, 120, today), 2);
+        // Once it is, it counts.
+        let mut done = days.clone();
+        done[4].1 = 120;
+        assert_eq!(streak(&done, 120, today), 3);
+        // A missed day ends it.
+        assert_eq!(streak(&days, 100, ago(4)), 1);
+        assert_eq!(streak(&[], 120, today), 0);
     }
 }
