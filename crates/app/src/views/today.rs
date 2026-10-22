@@ -78,6 +78,17 @@ fn describe(app: &AppState, occurrence: &Occurrence) -> (String, egui::Color32, 
     }
 }
 
+/// "Today", "Tomorrow", a weekday within the week, or further out "In 9
+/// days".
+fn day_name(when: NaiveDateTime, now: NaiveDateTime) -> String {
+    let days = (when.date() - now.date()).num_days();
+    if (2..7).contains(&days) {
+        when.format("%A").to_string()
+    } else {
+        relative_day(when.date(), now.date())
+    }
+}
+
 /// "in 45 min", "in 2 h 5 min", "in 3 days".
 fn until(from: NaiveDateTime, to: NaiveDateTime) -> String {
     let minutes = (to - from).num_minutes().max(0);
@@ -148,12 +159,13 @@ fn next_up(ui: &mut egui::Ui, app: &AppState, found: &[Occurrence], now: NaiveDa
     let detail = if label == "Now" {
         format!("Until {}{place}", interval.end.format("%H:%M"))
     } else {
-        format!(
-            "{} at {}{place} · {}",
-            relative_day(interval.start.date(), now.date()),
-            interval.start.format("%H:%M"),
-            until(now, interval.start)
-        )
+        let at = interval.start.format("%H:%M");
+        if interval.start.date() == now.date() {
+            // Later today: how long until it starts says the most.
+            format!("At {at}{place} · {}", until(now, interval.start))
+        } else {
+            format!("{} at {at}{place}", day_name(interval.start, now))
+        }
     };
     ui.label(theme::muted(detail));
     if label == "Now" {
@@ -168,7 +180,7 @@ fn next_up(ui: &mut egui::Ui, app: &AppState, found: &[Occurrence], now: NaiveDa
             ui.label(
                 theme::muted(format!(
                     "Then {title} · {} at {}",
-                    relative_day(then.interval.start.date(), now.date()),
+                    day_name(then.interval.start, now),
                     then.interval.start.format("%H:%M")
                 ))
                 .size(12.5),
