@@ -119,7 +119,9 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
         if tab.marked {
             let time = ui.input(|input| input.time) as f32;
             let pulse = 0.5 + 0.5 * (time * 3.0).sin();
-            ui.ctx().request_repaint();
+            // A gentle pulse needs ~20 frames a second, not every frame.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
             let centre = pos2(start_x + galley.size().x + 8.0, strip.center().y);
             ui.painter().circle_filled(
                 centre,

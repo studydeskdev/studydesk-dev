@@ -75,19 +75,14 @@ fn blank_exam(day: NaiveDate) -> OneOff {
 
 impl Schedule {
     pub fn show(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
-        kit::page(
-            ui,
-            "Schedule",
-            "Classes repeat every week. Busy times are shared with your group.",
-            |ui| {
-                if ui.add(widgets::primary("Add exam")).clicked() {
-                    self.open_exam();
-                }
-                if ui.add(widgets::secondary("Add class")).clicked() {
-                    self.open_class();
-                }
-            },
-        );
+        kit::page(ui, "Schedule", "Classes repeat every week.", |ui| {
+            if ui.add(widgets::primary("Add exam")).clicked() {
+                self.open_exam();
+            }
+            if ui.add(widgets::secondary("Add class")).clicked() {
+                self.open_class();
+            }
+        });
 
         kit::card(ui, |ui| self.week(ui, app));
         ui.add_space(kit::GAP);
@@ -97,7 +92,11 @@ impl Schedule {
             kit::card(&mut columns[1], |ui| self.exams(ui, app));
         });
 
-        if let Some(error) = self.error.clone() {
+        // Errors from a form show inside it; others show here.
+        if let Some(error) = self.error.clone()
+            && !self.class_open
+            && !self.exam_open
+        {
             ui.add_space(8.0);
             ui.colored_label(theme::palette().danger, error);
         }
@@ -272,15 +271,16 @@ impl Schedule {
                         });
                 });
                 kit::setting(ui, "From", |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.class_end).desired_width(70.0));
-                    ui.label("to");
                     ui.add(egui::TextEdit::singleline(&mut self.class_start).desired_width(70.0));
+                    ui.label("to");
+                    ui.add(egui::TextEdit::singleline(&mut self.class_end).desired_width(70.0));
                 });
                 kit::setting(ui, "Room", |ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.class.room).desired_width(170.0));
                 });
                 ui.add_space(8.0);
                 theme::swatches(ui, &mut self.class.colour);
+                kit::form_error(ui, self.error.as_deref());
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     if ui.add(widgets::primary("Save class")).clicked() {
@@ -326,6 +326,7 @@ impl Schedule {
                             .desired_width(170.0),
                     );
                 });
+                kit::form_error(ui, self.error.as_deref());
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     if ui.add(widgets::primary("Add")).clicked() {
@@ -433,9 +434,8 @@ impl Schedule {
         }
 
         kit::section(ui, "This week");
-        // Always show every class, whatever the group's working hours are.
         let hours = schedule_hours(&app.cache.classes);
-        week::draw(ui, monday, 7, hours, &blocks, &[], 420.0);
+        week::draw(ui, monday, 7, hours, &blocks, 420.0);
     }
 }
 

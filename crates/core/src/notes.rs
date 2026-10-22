@@ -71,3 +71,30 @@ pub fn delete(db: &Db, id: i64) -> Result<()> {
     db.conn().execute("DELETE FROM notes WHERE id = ?1", [id])?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_inserts_then_updates_and_lists_newest_first() {
+        let db = Db::in_memory().unwrap();
+        let mut first = Note::new();
+        first.title = "First".into();
+        save(&db, &mut first).unwrap();
+        let mut second = Note::new();
+        second.title = "Second".into();
+        save(&db, &mut second).unwrap();
+        assert!(first.id.is_some() && first.id != second.id);
+
+        // Editing the first one moves it to the top.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        first.body = "changed".into();
+        save(&db, &mut first).unwrap();
+        let titles: Vec<String> = list(&db).unwrap().into_iter().map(|n| n.title).collect();
+        assert_eq!(titles, ["First", "Second"]);
+
+        delete(&db, first.id.unwrap()).unwrap();
+        assert_eq!(list(&db).unwrap().len(), 1);
+    }
+}

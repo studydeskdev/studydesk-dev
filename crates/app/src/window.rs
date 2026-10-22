@@ -8,7 +8,7 @@ use egui::{Frame, Id, Margin, ViewportCommand};
 use fastframe_shell::Held;
 
 use crate::motion::{self, ease_out_back};
-use crate::state::{AppState, Tab};
+use crate::state::{AppState, Tab, ToastKind};
 use crate::tabs::{self, Tab as TabItem};
 use crate::theme;
 use crate::views::{notes, pomodoro, schedule, settings, spending};
@@ -65,6 +65,8 @@ impl eframe::App for Window {
         if app.take_show() {
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
+        // Save a note's edits even after switching away from Notes.
+        views.notes.autosave_if_due(app);
         if app.timer.running() || views.notes.is_dirty() {
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
@@ -107,7 +109,7 @@ impl eframe::App for Window {
         }
         ui.data_mut(|data| data.insert_temp(toast_id, has_toast));
 
-        if let Some(message) = app.toast.clone() {
+        if let Some(toast) = app.toast.clone() {
             let p = motion::entrance(ui, Id::new("studydesk.toast"), ease_out_back);
             let lift = ((1.0 - p) * 18.0).max(0.0);
             egui::Panel::bottom("status")
@@ -124,7 +126,11 @@ impl eframe::App for Window {
                 .show(ui, |ui| {
                     ui.set_opacity(p.clamp(0.0, 1.0));
                     ui.horizontal(|ui| {
-                        ui.colored_label(theme::palette().danger, message);
+                        let colour = match toast.kind {
+                            ToastKind::Info => theme::palette().ink,
+                            ToastKind::Error => theme::palette().danger,
+                        };
+                        ui.colored_label(colour, toast.text);
                         if ui.add(crate::widgets::chip("Dismiss")).clicked() {
                             app.toast = None;
                         }

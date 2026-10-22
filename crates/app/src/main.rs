@@ -1,5 +1,5 @@
-//! Studydesk: a shared availability calendar for study groups, plus the
-//! personal tools a student uses every day.
+//! Studydesk: a calm study planner for one person. A focus timer, the weekly
+//! schedule, tasks, spending and notes, all kept on this computer.
 
 mod kit;
 mod motion;
@@ -21,7 +21,7 @@ const APP_ID: &str = "dev.studydesk.Studydesk";
 const DIRS: DirsApp = DirsApp::new("studydesk", "dev", "studydesk", "Studydesk");
 
 fn main() -> eframe::Result {
-    // Show the Google sign-in steps in the terminal, so problems are visible.
+    // Log to the terminal, so problems are visible.
     env_logger::Builder::new()
         .filter_level(log::LevelFilter::Info)
         .parse_default_env()

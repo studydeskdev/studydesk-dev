@@ -39,12 +39,17 @@ impl Default for Settings {
 pub struct Finished {
     pub phase: Phase,
     pub next: Phase,
+    /// How long the phase ran: its full length, or less when it was skipped.
+    pub seconds: u32,
 }
 
 #[derive(Debug)]
 pub struct Timer {
     settings: Settings,
     phase: Phase,
+    /// The length of the current phase as it started. Changing the settings
+    /// mid-phase does not change it.
+    total: f64,
     remaining: f64,
     running: bool,
     work_done: u32,
@@ -55,6 +60,7 @@ impl Timer {
         Self {
             settings,
             phase: Phase::Work,
+            total: settings.work.as_secs_f64(),
             remaining: settings.work.as_secs_f64(),
             running: false,
             work_done: 0,
@@ -79,9 +85,13 @@ impl Timer {
         self.remaining.ceil().max(0.0) as u32
     }
 
+    /// Whole seconds spent in the current phase so far.
+    pub fn elapsed_secs(&self) -> u32 {
+        (self.total - self.remaining.max(0.0)).round().max(0.0) as u32
+    }
+
     pub fn progress(&self) -> f32 {
-        let total = self.length(self.phase).as_secs_f64();
-        (1.0 - self.remaining / total).clamp(0.0, 1.0) as f32
+        (1.0 - self.remaining / self.total.max(1.0)).clamp(0.0, 1.0) as f32
     }
 
     /// New lengths take effect at once for the current phase when it is
@@ -103,7 +113,8 @@ impl Timer {
 
     /// Puts the current phase back to its full length, stopped.
     pub fn reset(&mut self) {
-        self.remaining = self.length(self.phase).as_secs_f64();
+        self.total = self.length(self.phase).as_secs_f64();
+        self.remaining = self.total;
         self.running = false;
     }
 
@@ -123,6 +134,7 @@ impl Timer {
 
     fn advance(&mut self) -> Finished {
         let finished = self.phase;
+        let seconds = self.elapsed_secs();
         if finished == Phase::Work {
             self.work_done += 1;
         }
@@ -133,12 +145,12 @@ impl Timer {
             Phase::Work => Phase::ShortBreak,
             Phase::ShortBreak | Phase::LongBreak => Phase::Work,
         };
-        self.remaining = self.length(self.phase).as_secs_f64();
         // Stop at each boundary so the person chooses when the next phase starts.
-        self.running = false;
+        self.reset();
         Finished {
             phase: finished,
             next: self.phase,
+            seconds,
         }
     }
 
@@ -211,7 +223,8 @@ mod tests {
             timer.tick(Duration::from_secs(10)),
             Some(Finished {
                 phase: Phase::Work,
-                next: Phase::ShortBreak
+                next: Phase::ShortBreak,
+                seconds: 10,
             })
         );
         assert!(!timer.running(), "a boundary stops the timer");
@@ -221,7 +234,8 @@ mod tests {
             timer.tick(Duration::from_secs(3)),
             Some(Finished {
                 phase: Phase::ShortBreak,
-                next: Phase::Work
+                next: Phase::Work,
+                seconds: 3,
             })
         );
 
@@ -230,7 +244,8 @@ mod tests {
             timer.tick(Duration::from_secs(10)),
             Some(Finished {
                 phase: Phase::Work,
-                next: Phase::LongBreak
+                next: Phase::LongBreak,
+                seconds: 10,
             })
         );
         assert_eq!(timer.work_done(), 2);
@@ -253,9 +268,43 @@ mod tests {
         assert_eq!(timer.remaining_secs(), 10);
         assert!(!timer.running());
 
+        timer.start();
+        timer.tick(Duration::from_secs(4));
         let finished = timer.skip();
         assert_eq!(finished.next, Phase::ShortBreak);
+        assert_eq!(
+            finished.seconds, 4,
+            "a skipped phase reports the time it ran"
+        );
         assert_eq!(timer.work_done(), 1);
+    }
+
+    #[test]
+    fn new_lengths_wait_for_the_next_phase_while_running() {
+        let mut timer = Timer::new(short());
+        timer.start();
+        timer.tick(Duration::from_secs(2));
+        timer.set_settings(Settings {
+            work: Duration::from_secs(60),
+            ..short()
+        });
+        assert_eq!(timer.remaining_secs(), 8);
+        let finished = timer.tick(Duration::from_secs(8)).unwrap();
+        assert_eq!(finished.seconds, 10, "the phase that ran was 10 s long");
+
+        // The break, then the next focus phase uses the new length.
+        timer.skip();
+        assert_eq!(timer.remaining_secs(), 60);
+    }
+
+    #[test]
+    fn elapsed_counts_time_in_the_current_phase() {
+        let mut timer = Timer::new(short());
+        timer.start();
+        timer.tick(Duration::from_millis(6_400));
+        assert_eq!(timer.elapsed_secs(), 6);
+        timer.reset();
+        assert_eq!(timer.elapsed_secs(), 0);
     }
 
     #[test]

@@ -122,14 +122,13 @@ impl Pomodoro {
                 .add(widgets::secondary("Reset").min_size(vec2(80.0, 40.0)))
                 .clicked()
             {
-                app.timer.reset();
+                app.reset_phase();
             }
             if ui
                 .add(widgets::secondary("Skip").min_size(vec2(80.0, 40.0)))
                 .clicked()
             {
-                // Skipping does not count toward the stats.
-                let _ = app.timer.skip();
+                app.skip_phase();
             }
         });
     }

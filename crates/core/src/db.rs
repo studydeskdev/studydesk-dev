@@ -3,7 +3,10 @@ use std::path::Path;
 use chrono::NaiveDateTime;
 use rusqlite::Connection;
 
-const MIGRATIONS: &[&str] = &[include_str!("migrations/001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/001_init.sql"),
+    include_str!("migrations/002_tasks.sql"),
+];
 
 const DATETIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
@@ -56,4 +59,34 @@ pub fn format_datetime(value: NaiveDateTime) -> String {
 
 pub fn parse_datetime(text: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(text, DATETIME_FORMAT).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table_exists(db: &Db, name: &str) -> bool {
+        db.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [name],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+            == 1
+    }
+
+    #[test]
+    fn migrations_run_once_and_leave_the_current_tables() {
+        let db = Db::in_memory().unwrap();
+        assert!(table_exists(&db, "tasks"));
+        assert!(!table_exists(&db, "study_groups"));
+        // Running them again is a no-op.
+        db.migrate().unwrap();
+        let version: i64 = db
+            .conn()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, MIGRATIONS.len() as i64);
+    }
 }

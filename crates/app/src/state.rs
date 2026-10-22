@@ -23,6 +23,21 @@ use crate::theme;
 
 /// Warn this long before a class starts.
 const CLASS_REMINDER: ChronoDuration = ChronoDuration::minutes(5);
+/// Shorter focus than this is not worth a line in the stats.
+const MIN_RECORDED_SECS: u32 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Error,
+}
+
+/// A message at the bottom of the window, until dismissed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -103,7 +118,7 @@ pub struct AppState {
     pub subject: String,
     pub last_tick: Instant,
     pub reminded: HashSet<(i64, NaiveDate)>,
-    pub toast: Option<String>,
+    pub toast: Option<Toast>,
     pub cache: Cache,
 }
 
@@ -167,17 +182,39 @@ impl AppState {
     fn phase_finished(&mut self, finished: Finished) {
         match finished.phase {
             Phase::Work => {
-                let seconds = self.pomodoro.work.as_secs() as u32;
-                let now = Local::now().naive_local();
-                match pomodoro::record_work(&self.db, now, seconds, &self.subject) {
-                    Ok(()) => self.reload_stats(),
-                    Err(error) => self.report("Could not save the session", error),
-                }
+                self.record_focus(finished.seconds);
                 self.notify("Pomodoro finished", "Time for a break.");
             }
             Phase::ShortBreak | Phase::LongBreak => {
                 self.notify("Break is over", "Ready for the next pomodoro?");
             }
+        }
+    }
+
+    /// Ends the current phase early. Focus time already spent still counts.
+    pub fn skip_phase(&mut self) {
+        let finished = self.timer.skip();
+        if finished.phase == Phase::Work {
+            self.record_focus(finished.seconds);
+        }
+    }
+
+    /// Starts the current phase over. Focus time already spent still counts.
+    pub fn reset_phase(&mut self) {
+        if self.timer.phase() == Phase::Work {
+            self.record_focus(self.timer.elapsed_secs());
+        }
+        self.timer.reset();
+    }
+
+    fn record_focus(&mut self, seconds: u32) {
+        if seconds < MIN_RECORDED_SECS {
+            return;
+        }
+        let now = Local::now().naive_local();
+        match pomodoro::record_work(&self.db, now, seconds, &self.subject) {
+            Ok(()) => self.reload_stats(),
+            Err(error) => self.report("Could not save the session", error),
         }
     }
 
@@ -187,7 +224,18 @@ impl AppState {
 
     /// Shows a database or file error to the person, without stopping.
     pub fn report(&mut self, context: &str, error: impl std::fmt::Display) {
-        self.toast = Some(format!("{context}: {error}"));
+        self.toast = Some(Toast {
+            text: format!("{context}: {error}"),
+            kind: ToastKind::Error,
+        });
+    }
+
+    /// Tells the person something went well, such as where a file was saved.
+    pub fn inform(&mut self, text: impl Into<String>) {
+        self.toast = Some(Toast {
+            text: text.into(),
+            kind: ToastKind::Info,
+        });
     }
 
     fn handle_inbox(&mut self) {

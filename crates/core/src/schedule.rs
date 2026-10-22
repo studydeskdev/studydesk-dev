@@ -1,10 +1,9 @@
-//! Repeating weekly classes and one-off blocks such as exams. Both feed the
-//! busy times that get published to the shared calendar.
+//! Repeating weekly classes and one-off blocks such as exams or deadlines.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use rusqlite::params;
 
-use crate::availability::{Interval, merge};
+use crate::availability::Interval;
 use crate::db::{Db, Result, format_datetime, parse_datetime};
 
 const TIME_FORMAT: &str = "%H:%M";
@@ -140,32 +139,62 @@ pub fn delete_one_off(db: &Db, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// The busy times from `first` for `days` days: every class on its weekday,
-/// plus each one-off that is not done. Merged and sorted.
-pub fn busy_intervals(
+/// Where an [`Occurrence`] comes from: an index into the classes or one-offs
+/// it was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Class(usize),
+    OneOff(usize),
+}
+
+/// One block on the calendar: a class on a given day, or a one-off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Occurrence {
+    pub interval: Interval,
+    pub source: Source,
+}
+
+/// Everything on the calendar from `first` for `days` days: every class on
+/// its weekday, plus each one-off that is not done and touches those days.
+/// Sorted by start time.
+pub fn occurrences(
     classes: &[Class],
     one_offs: &[OneOff],
     first: NaiveDate,
     days: i64,
-) -> Vec<Interval> {
-    let mut busy = Vec::new();
+) -> Vec<Occurrence> {
+    let mut found = Vec::new();
     for offset in 0..days {
         let day = first + Duration::days(offset);
         let weekday = day.weekday().num_days_from_monday() as u8;
-        for class in classes.iter().filter(|class| class.weekday == weekday) {
-            busy.extend(Interval::new(
-                day.and_time(class.start),
-                day.and_time(class.end),
-            ));
+        for (index, class) in classes.iter().enumerate() {
+            if class.weekday != weekday {
+                continue;
+            }
+            if let Some(interval) =
+                Interval::new(day.and_time(class.start), day.and_time(class.end))
+            {
+                found.push(Occurrence {
+                    interval,
+                    source: Source::Class(index),
+                });
+            }
         }
     }
     let last = first + Duration::days(days);
-    for item in one_offs.iter().filter(|item| !item.done) {
-        if item.start.date() < last && item.end.date() >= first {
-            busy.extend(Interval::new(item.start, item.end));
+    for (index, item) in one_offs.iter().enumerate() {
+        if item.done || item.start.date() >= last || item.end.date() < first {
+            continue;
+        }
+        if let Some(interval) = Interval::new(item.start, item.end) {
+            found.push(Occurrence {
+                interval,
+                source: Source::OneOff(index),
+            });
         }
     }
-    merge(busy)
+    found.sort_by_key(|occurrence| occurrence.interval);
+    found
 }
 
 #[cfg(test)]
@@ -190,14 +219,18 @@ mod tests {
             room: String::new(),
             colour: String::new(),
         }];
-        let busy = busy_intervals(&classes, &[], monday, 8);
-        assert_eq!(busy.len(), 2, "Monday of both weeks, nothing else");
-        assert_eq!(busy[0].start, monday.and_time(time(9, 0)));
-        assert_eq!(busy[1].start.date(), monday + chrono::Duration::days(7));
+        let found = occurrences(&classes, &[], monday, 8);
+        assert_eq!(found.len(), 2, "Monday of both weeks, nothing else");
+        assert_eq!(found[0].interval.start, monday.and_time(time(9, 0)));
+        assert_eq!(
+            found[1].interval.start.date(),
+            monday + chrono::Duration::days(7)
+        );
+        assert_eq!(found[1].source, Source::Class(0));
     }
 
     #[test]
-    fn done_one_offs_are_not_busy() {
+    fn done_one_offs_are_left_out() {
         let day = NaiveDate::from_ymd_opt(2026, 10, 20).unwrap();
         let exam = |done| OneOff {
             id: None,
@@ -206,7 +239,7 @@ mod tests {
             end: day.and_time(time(16, 0)),
             done,
         };
-        assert_eq!(busy_intervals(&[], &[exam(false)], day, 1).len(), 1);
-        assert!(busy_intervals(&[], &[exam(true)], day, 1).is_empty());
+        assert_eq!(occurrences(&[], &[exam(false)], day, 1).len(), 1);
+        assert!(occurrences(&[], &[exam(true)], day, 1).is_empty());
     }
 }

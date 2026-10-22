@@ -65,7 +65,11 @@ impl Spending {
             kit::card(&mut columns[1], |ui| self.expenses(ui, app));
         });
 
-        if let Some(error) = self.error.clone() {
+        // Errors from a form show inside it; others show here.
+        if let Some(error) = self.error.clone()
+            && !self.expense_open
+            && !self.categories_open
+        {
             ui.add_space(8.0);
             ui.colored_label(theme::palette().danger, error);
         }
@@ -319,6 +323,7 @@ impl Spending {
                             .desired_width(190.0),
                     );
                 });
+                kit::form_error(ui, self.error.as_deref());
                 ui.add_space(14.0);
                 if ui.add(widgets::primary("Add expense")).clicked() {
                     save = true;
@@ -418,9 +423,7 @@ impl Spending {
                         self.add_category(app);
                     }
                 });
-                if let Some(error) = self.error.clone() {
-                    ui.colored_label(theme::palette().danger, error);
-                }
+                kit::form_error(ui, self.error.as_deref());
             });
         self.categories_open = open;
     }
@@ -467,16 +470,18 @@ impl Spending {
 
     fn export(&mut self, app: &mut AppState) {
         let (year, month) = app.cache.month;
-        let result = spending::export_csv(&app.db, year, month).map(|csv| {
-            let folder = app.dirs.state.join("exports");
-            std::fs::create_dir_all(&folder).ok();
-            let path = folder.join(format!("spending-{year:04}-{month:02}.csv"));
-            std::fs::write(&path, csv).ok();
-            path
-        });
+        let folder = app.dirs.state.join("exports");
+        let path = folder.join(format!("spending-{year:04}-{month:02}.csv"));
+        let result = spending::export_csv(&app.db, year, month)
+            .map_err(|error| error.to_string())
+            .and_then(|csv| {
+                std::fs::create_dir_all(&folder)
+                    .and_then(|()| std::fs::write(&path, csv))
+                    .map_err(|error| error.to_string())
+            });
         match result {
-            Ok(path) => app.toast = Some(format!("Exported to {}", path.display())),
-            Err(error) => self.error = Some(format!("Could not export: {error}")),
+            Ok(()) => app.inform(format!("Exported to {}", path.display())),
+            Err(error) => app.report("Could not export", error),
         }
     }
 }

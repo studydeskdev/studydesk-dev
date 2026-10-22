@@ -3,7 +3,7 @@
 
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
-use studydesk_core::availability::{Interval, intersect};
+use studydesk_core::availability::Interval;
 
 use crate::theme;
 
@@ -17,14 +17,12 @@ const GUTTER: f32 = 48.0;
 const HEADER: f32 = 24.0;
 
 /// Draws `days` columns from `first`, between `hours` (start and end hour).
-/// `free` is shaded green behind the blocks.
 pub fn draw(
     ui: &mut egui::Ui,
     first: NaiveDate,
     days: i64,
     hours: (u32, u32),
     blocks: &[Block],
-    free: &[Interval],
     height: f32,
 ) {
     let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -89,21 +87,8 @@ pub fn draw(
             grid.top() + offset / total * grid.height()
         };
 
-        for slot in free {
-            if let Some(visible) = intersect(&[span], &[*slot]).first() {
-                painter.rect_filled(
-                    Rect::from_min_max(
-                        pos2(column.left() + 1.0, to_y(visible.start)),
-                        pos2(column.right() - 1.0, to_y(visible.end)),
-                    ),
-                    4.0,
-                    theme::palette().free.gamma_multiply(0.28),
-                );
-            }
-        }
-
         for block in blocks {
-            let Some(visible) = intersect(&[span], &[block.interval]).first().copied() else {
+            let Some(visible) = span.overlap(&block.interval) else {
                 continue;
             };
             let rect = Rect::from_min_max(

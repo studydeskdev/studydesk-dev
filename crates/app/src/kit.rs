@@ -277,6 +277,14 @@ pub fn figure(ui: &mut Ui, caption: &str, value: &str) {
     });
 }
 
+/// Why a form could not be saved, shown inside the form itself.
+pub fn form_error(ui: &mut Ui, error: Option<&str>) {
+    if let Some(error) = error {
+        ui.add_space(8.0);
+        ui.colored_label(theme::palette().danger, error);
+    }
+}
+
 /// A floating form, centred over the window.
 pub fn form_window(title: &str) -> egui::Window<'_> {
     egui::Window::new(title)

@@ -48,7 +48,6 @@ impl Notes {
                 });
             });
         });
-        self.autosave_if_due(app);
     }
 
     fn list(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
@@ -170,7 +169,9 @@ impl Notes {
         }
     }
 
-    fn autosave_if_due(&mut self, app: &mut AppState) {
+    /// Saves the open note once typing has paused. Called every frame, on any
+    /// tab.
+    pub fn autosave_if_due(&mut self, app: &mut AppState) {
         let Some(since) = self.dirty_since else {
             return;
         };
