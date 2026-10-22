@@ -3,6 +3,20 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+# A new push to a branch cancels its run still in progress; release tags
+# always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Tests need no debug info, and leaving it out makes linking, the slow part
+  # on Windows, much quicker.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
   test:
@@ -16,6 +30,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      # Dependencies and their build output, kept between runs.
+      - uses: Swatinem/rust-cache@v2
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgtk-3-dev
@@ -26,8 +42,8 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  # Builds alongside the tests; the release below waits for both.
   package:
-    needs: test
     strategy:
       matrix:
         include:
@@ -39,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgtk-3-dev
@@ -64,7 +81,7 @@ jobs:
             out/${{ matrix.artifact }}.exe
 
   release:
-    needs: package
+    needs: [test, package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
