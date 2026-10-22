@@ -1,0 +1,19 @@
+[package]
+name = "studydesk-mobile"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[lib]
+# cdylib for Android, staticlib for iOS, lib for the bindings generator.
+crate-type = ["cdylib", "staticlib", "lib"]
+name = "studydesk_mobile"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+studydesk-core = { path = "../core" }
+chrono = "0.4"
+uniffi = { version = "0.32", features = ["cli"] }

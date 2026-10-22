@@ -10,7 +10,8 @@ const MIGRATIONS: &[&str] = &[
 
 const DATETIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-pub type Result<T> = std::result::Result<T, rusqlite::Error>;
+pub type Error = rusqlite::Error;
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// The local database. Every personal module reads and writes through it.
 pub struct Db {
