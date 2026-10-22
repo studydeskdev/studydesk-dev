@@ -5,30 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Studydesk: download</title>
   <style>
-    :root { --background:#F5E9E2; --card:#FBF1EE; --outline:#E6D3CB; --rose:#C46A84; --rose-deep:#6E2F45; --ink:#4A373D; --ink-soft:#8C7880; }
+    :root { --background:#FAFAFA; --card:#FFFFFF; --outline:#EAEAEA; --accent:#0071E3; --ink:#171717; --ink-soft:#666666; --button:#171717; --button-ink:#FFFFFF; }
+    @media (prefers-color-scheme: dark) {
+      :root { --background:#000000; --card:#0A0A0A; --outline:#262626; --accent:#0A84FF; --ink:#EDEDED; --ink-soft:#A1A1A1; --button:#EDEDED; --button-ink:#000000; }
+    }
     * { box-sizing: border-box; }
-    body { margin:0; background:var(--background); color:var(--ink); font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif; line-height:1.55; }
-    main { max-width:760px; margin:0 auto; padding:56px 20px 80px; text-align:center; }
-    h1 { font-size:40px; margin:0; color:var(--rose-deep); letter-spacing:-.02em; }
-    .lead { font-size:18px; color:var(--ink-soft); margin:12px auto 32px; max-width:520px; }
+    body { margin:0; background:var(--background); color:var(--ink); font-family:Geist,Inter,system-ui,-apple-system,"Segoe UI",sans-serif; line-height:1.55; }
+    main { max-width:760px; margin:0 auto; padding:72px 20px 80px; text-align:center; }
+    h1 { font-size:44px; margin:0; letter-spacing:-.03em; font-weight:600; }
+    .lead { font-size:18px; color:var(--ink-soft); margin:12px auto 36px; max-width:540px; }
     .downloads { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
-    .card { background:var(--card); border:1px solid var(--outline); border-radius:20px; padding:24px; }
-    .card h2 { margin:0 0 6px; font-size:19px; color:var(--rose-deep); }
+    .card { background:var(--card); border:1px solid var(--outline); border-radius:12px; padding:24px; text-align:left; }
+    .card h2 { margin:0 0 6px; font-size:17px; font-weight:600; }
     .card p { margin:0 0 16px; color:var(--ink-soft); font-size:14.5px; }
-    .button { display:inline-block; background:var(--rose); color:#fff; text-decoration:none; padding:12px 22px; border-radius:14px; font-weight:600; box-shadow:0 8px 18px rgba(196,106,132,.35); transition:transform .2s cubic-bezier(.34,1.56,.64,1); }
-    .button:hover { transform:translateY(-2px) scale(1.02); }
+    .button { display:inline-block; background:var(--button); color:var(--button-ink); text-decoration:none; padding:10px 18px; border-radius:8px; font-weight:500; font-size:14.5px; transition:opacity .15s ease-out; }
+    .button:hover { opacity:.85; }
     .note { font-size:13px; color:var(--ink-soft); margin-top:12px; }
-    h3 { font-size:20px; color:var(--rose-deep); margin:48px 0 12px; }
+    h3 { font-size:20px; font-weight:600; margin:56px 0 12px; }
+    .features { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); text-align:left; }
+    .features div { border:1px solid var(--outline); border-radius:12px; padding:16px; background:var(--card); }
+    .features strong { display:block; margin-bottom:4px; }
+    .features span { color:var(--ink-soft); font-size:14px; }
     ol { text-align:left; display:inline-block; padding-left:20px; }
     li { margin-bottom:8px; }
     footer { margin-top:56px; color:var(--ink-soft); font-size:14px; }
-    a { color:var(--rose); }
+    a { color:var(--accent); }
   </style>
 </head>
 <body>
 <main>
   <h1>Studydesk</h1>
-  <p class="lead">Your study week in one calm place: focus timer, schedule, spending and notes. Everything stays on your computer.</p>
+  <p class="lead">Your study week in one calm place: today at a glance, your schedule, tasks, a focus timer, spending and notes. Everything stays on your computer.</p>
 
   <section class="downloads">
     <div class="card">
@@ -44,12 +51,22 @@
     </div>
   </section>
 
+  <h3>What is in it</h3>
+  <div class="features">
+    <div><strong>Today</strong><span>What is on now and next, what is due, and your focus for the day.</span></div>
+    <div><strong>Schedule</strong><span>Weekly classes and exams on a week grid, with reminders before each.</span></div>
+    <div><strong>Tasks</strong><span>A to-do list by subject and due date.</span></div>
+    <div><strong>Focus</strong><span>A pomodoro timer with a daily goal, streaks and a six-month history.</span></div>
+    <div><strong>Spending</strong><span>Expenses and budgets by month, with CSV export.</span></div>
+    <div><strong>Notes</strong><span>Searchable Markdown notes that save as you type.</span></div>
+  </div>
+
   <h3>Getting started</h3>
   <ol>
-    <li>Open Studydesk. It starts on the Focus tab. Type what you are working on and press Start.</li>
+    <li>Open Studydesk. It starts on Today.</li>
     <li>Add your classes on the Schedule tab. They repeat every week.</li>
-    <li>Add exams and deadlines the same way.</li>
-    <li>Use Spending and Notes whenever you need them.</li>
+    <li>Add exams, deadlines and tasks as they come up.</li>
+    <li>On Focus, type what you are working on and press Start.</li>
   </ol>
 
   <footer>Questions or ideas? Open an issue on <a href="https://github.com/studydeskdev/studydesk-dev/issues">GitHub</a>.</footer>
