@@ -18,6 +18,8 @@ const BACKUPS_SHOWN: usize = 8;
 pub struct Settings {
     /// A backup waiting for the person to confirm restoring it.
     pending_restore: Option<Backup>,
+    /// Waiting for the person to confirm importing over everything.
+    confirm_import: bool,
 }
 
 impl Settings {
@@ -142,6 +144,23 @@ impl Settings {
             ui.add_space(12.0);
             kit::divider(ui);
 
+            kit::setting(ui, "Move to or from the phone", |ui| {
+                if ui.add(widgets::secondary("Import data").small()).clicked() {
+                    self.confirm_import = true;
+                }
+                if ui.add(widgets::secondary("Export data").small()).clicked() {
+                    app.export_data();
+                }
+            });
+            ui.label(
+                theme::muted(
+                    "Export makes a file to import in the phone app's Settings. Import replaces what is here with a file from it.",
+                )
+                .size(12.5),
+            );
+            ui.add_space(12.0);
+            kit::divider(ui);
+
             kit::setting(ui, "Calendar file", |ui| {
                 if ui.add(widgets::secondary("Export .ics").small()).clicked() {
                     app.export_calendar();
@@ -157,6 +176,7 @@ impl Settings {
         ui.add_space(kit::GAP);
 
         self.confirm_restore(ui.ctx(), app);
+        self.confirm_import(ui.ctx(), app);
 
         kit::section(ui, "Studydesk");
         kit::card(ui, |ui| {
@@ -166,6 +186,28 @@ impl Settings {
                 }
             });
         });
+    }
+
+    fn confirm_import(&mut self, ctx: &egui::Context, app: &mut AppState) {
+        if !self.confirm_import {
+            return;
+        }
+        match kit::confirm(
+            ctx,
+            Id::new("settings.confirm-import"),
+            "Import data?",
+            "Everything here is replaced with the file you pick. What is here now is backed up first.",
+            "Choose file",
+        ) {
+            Some(true) => {
+                self.confirm_import = false;
+                if let Some(path) = app.pick_import() {
+                    app.restore(&path);
+                }
+            }
+            Some(false) => self.confirm_import = false,
+            None => {}
+        }
     }
 
     fn confirm_restore(&mut self, ctx: &egui::Context, app: &mut AppState) {

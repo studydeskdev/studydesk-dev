@@ -584,6 +584,41 @@ impl AppState {
         self.inform("Restored the backup. What was here before is saved as a backup too.");
     }
 
+    /// Writes a copy of everything to a file the person picks, to import on
+    /// the phone.
+    pub fn export_data(&mut self) {
+        let name = format!("studydesk-{}.sqlite", Local::now().date_naive());
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Export Studydesk data")
+            .set_file_name(&name)
+            .add_filter("Studydesk data", &["sqlite"])
+            .save_file()
+        else {
+            return;
+        };
+        // The dialog already asked before replacing a file; the copy needs
+        // the name free.
+        if path.exists()
+            && let Err(error) = std::fs::remove_file(&path)
+        {
+            self.report("Could not replace the file", error);
+            return;
+        }
+        match backup::backup_to(&self.db, &path) {
+            Ok(()) => self.inform(format!("Exported to {}", path.display())),
+            Err(error) => self.report("Could not export", error),
+        }
+    }
+
+    /// Picks a file exported from the phone (or another computer). The
+    /// caller confirms first, since it replaces everything.
+    pub fn pick_import(&self) -> Option<std::path::PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Import Studydesk data")
+            .add_filter("Studydesk data", &["sqlite"])
+            .pick_file()
+    }
+
     /// Reads every setting and cached list again, after the data changed
     /// underneath.
     fn reload_everything(&mut self) {
