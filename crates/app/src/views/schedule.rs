@@ -303,7 +303,7 @@ impl Schedule {
         let today = Local::now().date_naive();
         kit::row(ui, |ui| {
             let before = item.done;
-            ui.checkbox(&mut item.done, "");
+            kit::check(ui, &mut item.done);
             ui.vertical(|ui| {
                 let title = egui::RichText::new(&item.title);
                 let title = if item.done {

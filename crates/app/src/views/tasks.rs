@@ -271,7 +271,7 @@ impl Tasks {
                     if has_due {
                         kit::date_field(ui, &mut due);
                     }
-                    ui.checkbox(&mut has_due, "");
+                    kit::toggle(ui, &mut has_due);
                 });
                 kit::form_error(ui, self.error.as_deref());
                 ui.add_space(16.0);
@@ -331,7 +331,7 @@ fn task_row(ui: &mut egui::Ui, task: &Task, today: NaiveDate) -> Option<Action> 
     let mut action = None;
     kit::row(ui, |ui| {
         let mut done = task.done;
-        if ui.checkbox(&mut done, "").changed() {
+        if kit::check(ui, &mut done).changed() {
             action = Some(Action::Done(task.clone(), done));
         }
         ui.vertical(|ui| {

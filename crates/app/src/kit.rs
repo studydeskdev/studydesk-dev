@@ -580,3 +580,71 @@ pub fn confirm(ctx: &egui::Context, id: Id, title: &str, body: &str, action: &st
     }
     choice
 }
+
+/// An on/off switch, as in Apple's settings. Returns its response, changed
+/// when flipped.
+pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
+    let palette = theme::palette();
+    let (rect, mut response) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let t = motion::tween(
+        ui,
+        response.id.with("toggle"),
+        f32::from(u8::from(*on)),
+        0.18,
+        ease_out,
+    );
+    let off = motion::mix(palette.card, palette.ink, 0.16);
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(11),
+        motion::mix(off, palette.accent, t),
+    );
+    let x = rect.left() + 11.0 + (rect.width() - 22.0) * t;
+    let knob = pos2(x, rect.center().y);
+    ui.painter()
+        .circle_filled(knob + vec2(0.0, 1.0), 9.0, Color32::from_black_alpha(30));
+    ui.painter().circle_filled(knob, 9.0, Color32::WHITE);
+    response
+}
+
+/// A round box to tick something off, as in Apple's Reminders. Returns its
+/// response, changed when ticked or unticked.
+pub fn check(ui: &mut Ui, done: &mut bool) -> Response {
+    let palette = theme::palette();
+    let (rect, mut response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    if response.clicked() {
+        *done = !*done;
+        response.mark_changed();
+    }
+    let t = motion::tween(
+        ui,
+        response.id.with("check"),
+        f32::from(u8::from(*done)),
+        0.15,
+        ease_out,
+    );
+    let centre = rect.center();
+    let ring = if response.hovered() {
+        palette.ink
+    } else {
+        palette.ink_soft
+    };
+    if t < 1.0 {
+        ui.painter()
+            .circle_stroke(centre, 9.0, Stroke::new(1.5, ring.gamma_multiply(1.0 - t)));
+    }
+    if t > 0.0 {
+        ui.painter()
+            .circle_filled(centre, 9.5, palette.accent.gamma_multiply(t));
+        let tick = Stroke::new(1.8, Color32::WHITE.gamma_multiply(t));
+        ui.painter()
+            .line_segment([centre + vec2(-4.0, 0.2), centre + vec2(-1.2, 3.0)], tick);
+        ui.painter()
+            .line_segment([centre + vec2(-1.2, 3.0), centre + vec2(4.2, -3.2)], tick);
+    }
+    response
+}

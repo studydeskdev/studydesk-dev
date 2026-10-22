@@ -303,7 +303,7 @@ impl Pomodoro {
                 });
                 kit::setting(ui, "Start the next phase automatically", |ui| {
                     let mut auto_start = app.auto_start;
-                    if ui.checkbox(&mut auto_start, "").changed() {
+                    if kit::toggle(ui, &mut auto_start).changed() {
                         app.set_auto_start(auto_start);
                     }
                 });

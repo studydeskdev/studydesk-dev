@@ -6,6 +6,7 @@ pub mod dates;
 pub mod db;
 pub mod notes;
 pub mod pomodoro;
+pub mod reminders;
 pub mod schedule;
 pub mod settings;
 pub mod spending;

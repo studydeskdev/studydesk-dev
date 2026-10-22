@@ -14,6 +14,7 @@ use fastframe_shell::{Closed, Headless, Resident};
 use fastframe_tray::{Event, Tray};
 use studydesk_core::notes::{self, Note};
 use studydesk_core::pomodoro::{self, Finished, Phase, Settings as PomodoroSettings, Timer};
+use studydesk_core::reminders::{self, Preferences};
 use studydesk_core::schedule::{self, Class, OneOff};
 use studydesk_core::spending::{self, Category, Entry, Total};
 use studydesk_core::tasks::{self, Task};
@@ -22,8 +23,6 @@ use studydesk_core::{Db, settings};
 use crate::platform;
 use crate::theme;
 
-/// Warn this long before a class starts.
-const CLASS_REMINDER: ChronoDuration = ChronoDuration::minutes(5);
 /// Weeks of focus history the heatmap shows.
 pub const HEATMAP_WEEKS: i64 = 26;
 /// Shorter focus than this is not worth a line in the stats.
@@ -44,6 +43,7 @@ pub struct Toast {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
+    Today,
     Schedule,
     Tasks,
     Pomodoro,
@@ -54,7 +54,8 @@ pub enum Tab {
 
 impl Tab {
     /// The tabs in the top bar, in order. Settings opens from its button.
-    pub const BAR: [Tab; 5] = [
+    pub const BAR: [Tab; 6] = [
+        Tab::Today,
         Tab::Schedule,
         Tab::Tasks,
         Tab::Pomodoro,
@@ -65,6 +66,7 @@ impl Tab {
     /// The name stored to reopen this tab at the next launch.
     fn id(self) -> &'static str {
         match self {
+            Tab::Today => "today",
             Tab::Schedule => "schedule",
             Tab::Tasks => "tasks",
             Tab::Pomodoro => "focus",
@@ -83,6 +85,7 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
+            Tab::Today => "Today",
             Tab::Schedule => "Schedule",
             Tab::Tasks => "Tasks",
             Tab::Pomodoro => "Focus",
@@ -123,6 +126,8 @@ pub struct Cache {
     pub month: (i32, u32),
     pub entries: Vec<Entry>,
     pub totals: Vec<Total>,
+    /// The current month's totals, whatever month Spending shows.
+    pub this_month: Vec<Total>,
     pub stats_day: Option<NaiveDate>,
     /// Subjects to suggest on Focus: earlier sessions' and the classes'.
     pub subjects: Vec<String>,
@@ -153,7 +158,9 @@ pub struct AppState {
     /// Minutes of focus a day to aim for.
     pub daily_goal: u32,
     pub last_tick: Instant,
-    pub reminded: HashSet<(i64, NaiveDate)>,
+    /// Keys of the reminders already shown.
+    pub reminded: HashSet<String>,
+    pub reminders: Preferences,
     pub toast: Option<Toast>,
     pub cache: Cache,
     /// What the tray's focus entry and tooltip say now, to update them only
@@ -174,10 +181,20 @@ impl AppState {
         let tab = settings::get(&db, "ui.tab")?
             .as_deref()
             .and_then(Tab::from_id)
-            .unwrap_or(Tab::Pomodoro);
+            .unwrap_or(Tab::Today);
         let subject = settings::get(&db, "focus.subject")?.unwrap_or_default();
         let auto_start = settings::get(&db, "focus.auto_start")?.as_deref() == Some("1");
         let daily_goal = read_u32(&db, "focus.daily_goal", 120)?;
+        let defaults = Preferences::default();
+        let reminders = Preferences {
+            class_minutes: i64::from(read_u32(
+                &db,
+                "reminders.class_minutes",
+                defaults.class_minutes as u32,
+            )?),
+            exams: read_u32(&db, "reminders.exams", 1)? == 1,
+            tasks: read_u32(&db, "reminders.tasks", 1)? == 1,
+        };
         let mut state = Self {
             db,
             dirs,
@@ -196,6 +213,7 @@ impl AppState {
             daily_goal,
             last_tick: Instant::now(),
             reminded: HashSet::new(),
+            reminders,
             toast: None,
             tray_shown: (String::new(), String::new()),
             cache: Cache {
@@ -226,7 +244,7 @@ impl AppState {
         self.handle_inbox();
         self.handle_tray();
         self.update_tray();
-        self.remind_classes();
+        self.remind();
     }
 
     fn phase_finished(&mut self, finished: Finished) {
@@ -411,18 +429,21 @@ impl AppState {
 
     pub fn reload_spending(&mut self) {
         let (year, month) = self.cache.month;
+        let (this_year, this_month) = current_month();
         let loaded = (|| -> studydesk_core::db::Result<_> {
             Ok((
                 spending::list_categories(&self.db)?,
                 spending::entries_in_month(&self.db, year, month)?,
                 spending::month_totals(&self.db, year, month)?,
+                spending::month_totals(&self.db, this_year, this_month)?,
             ))
         })();
         match loaded {
-            Ok((categories, entries, totals)) => {
+            Ok((categories, entries, totals, now)) => {
                 self.cache.categories = categories;
                 self.cache.entries = entries;
                 self.cache.totals = totals;
+                self.cache.this_month = now;
             }
             Err(error) => self.report("Could not read spending", error),
         }
@@ -471,36 +492,36 @@ impl AppState {
         self.cache.subjects = subjects;
     }
 
-    /// A notification a few minutes before each class of the day.
-    fn remind_classes(&mut self) {
+    /// Shows each reminder that has come due, once.
+    fn remind(&mut self) {
         let now = Local::now().naive_local();
-        let today = now.date();
-        let weekday = today.weekday().num_days_from_monday() as u8;
-        let upcoming: Vec<(i64, String, String, String)> = self
-            .cache
-            .classes
-            .iter()
-            .filter(|class| class.weekday == weekday)
-            .filter_map(|class| {
-                let until = today.and_time(class.start) - now;
-                let due = until >= ChronoDuration::zero() && until <= CLASS_REMINDER;
-                let id = class.id.filter(|_| due)?;
-                Some((
-                    id,
-                    class.title.clone(),
-                    class.start.format("%H:%M").to_string(),
-                    class.room.clone(),
-                ))
-            })
-            .collect();
-        for (id, title, start, room) in upcoming {
-            if self.reminded.insert((id, today)) {
-                let place = if room.is_empty() {
-                    String::new()
-                } else {
-                    format!(" in {room}")
-                };
-                self.notify(&title, &format!("Starts at {start}{place}."));
+        let due = reminders::due(
+            now,
+            &self.cache.classes,
+            &self.cache.one_offs,
+            &self.cache.tasks,
+            self.reminders,
+        );
+        for reminder in due {
+            if self.reminded.insert(reminder.key) {
+                self.notify(&reminder.title, &reminder.body);
+            }
+        }
+    }
+
+    pub fn set_reminders(&mut self, preferences: Preferences) {
+        self.reminders = preferences;
+        let saved = [
+            (
+                "reminders.class_minutes",
+                preferences.class_minutes.to_string(),
+            ),
+            ("reminders.exams", u8::from(preferences.exams).to_string()),
+            ("reminders.tasks", u8::from(preferences.tasks).to_string()),
+        ];
+        for (key, value) in saved {
+            if let Err(error) = settings::set(&self.db, key, &value) {
+                self.report("Could not save settings", error);
             }
         }
     }

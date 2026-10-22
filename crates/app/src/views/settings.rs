@@ -51,6 +51,37 @@ impl Settings {
         });
         ui.add_space(kit::GAP);
 
+        kit::section(ui, "Notifications");
+        kit::card(ui, |ui| {
+            let mut preferences = app.reminders;
+            let mut changed = false;
+            kit::setting(ui, "Before each class", |ui| {
+                let mut minutes = preferences.class_minutes;
+                let response = ui.add(
+                    egui::DragValue::new(&mut minutes)
+                        .range(0..=60)
+                        .custom_formatter(|value, _| match value as i64 {
+                            0 => "Off".to_string(),
+                            minutes => format!("{minutes} min"),
+                        }),
+                );
+                if response.changed() {
+                    preferences.class_minutes = minutes;
+                    changed = true;
+                }
+            });
+            kit::setting(ui, "A day and an hour before exams and deadlines", |ui| {
+                changed |= kit::toggle(ui, &mut preferences.exams).changed();
+            });
+            kit::setting(ui, "Tasks due today, at 9:00", |ui| {
+                changed |= kit::toggle(ui, &mut preferences.tasks).changed();
+            });
+            if changed {
+                app.set_reminders(preferences);
+            }
+        });
+        ui.add_space(kit::GAP);
+
         kit::section(ui, "Your data");
         kit::card(ui, |ui| {
             ui.label("Stored on this computer");
