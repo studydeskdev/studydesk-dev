@@ -18,3 +18,10 @@ codegen-units = 1
 lto = "thin"
 strip = "symbols"
 panic = "abort"
+
+# The phone libraries: optimised, but without the release profile's slow
+# whole-program optimisation.
+[profile.mobile]
+inherits = "release"
+lto = false
+codegen-units = 16

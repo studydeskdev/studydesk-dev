@@ -5,6 +5,9 @@
 
 use chrono::{Datelike, Duration, NaiveDateTime, NaiveTime};
 
+/// How far ahead [`next_check`] looks for classes.
+const LOOKAHEAD_DAYS: i64 = 8;
+
 use crate::dates::relative_day;
 use crate::schedule::{Class, OneOff};
 use crate::tasks::Task;
@@ -122,6 +125,41 @@ pub fn due(
     found
 }
 
+/// The next moment after `now` at which [`due`] may have something new: a
+/// class's lead time, an exam's day or hour before, or the morning hour for
+/// tasks. For apps that must wake up to remind, such as on a phone.
+pub fn next_check(
+    now: NaiveDateTime,
+    classes: &[Class],
+    one_offs: &[OneOff],
+    tasks: &[Task],
+    preferences: Preferences,
+) -> Option<NaiveDateTime> {
+    let mut candidates = Vec::new();
+    if preferences.class_minutes > 0 {
+        let lead = Duration::minutes(preferences.class_minutes);
+        for offset in 0..LOOKAHEAD_DAYS {
+            let day = now.date() + Duration::days(offset);
+            let weekday = day.weekday().num_days_from_monday() as u8;
+            for class in classes.iter().filter(|class| class.weekday == weekday) {
+                candidates.push(day.and_time(class.start) - lead);
+            }
+        }
+    }
+    if preferences.exams {
+        for item in one_offs.iter().filter(|item| !item.done) {
+            candidates.push(item.start - Duration::days(1));
+            candidates.push(item.start - Duration::hours(1));
+        }
+    }
+    if preferences.tasks && tasks.iter().any(|task| !task.done && task.due.is_some()) {
+        let morning = NaiveTime::from_hms_opt(TASK_HOUR, 0, 0).unwrap_or_default();
+        candidates.push(now.date().and_time(morning));
+        candidates.push((now.date() + Duration::days(1)).and_time(morning));
+    }
+    candidates.into_iter().filter(|at| *at > now).min()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +243,33 @@ mod tests {
         assert_eq!(keys(&found), ["tasks:2026-10-22"]);
         assert_eq!(found[0].title, "1 task due today");
         assert_eq!(found[0].body, "Read chapter 5");
+    }
+
+    #[test]
+    fn next_check_is_the_soonest_moment_something_comes_due() {
+        let prefs = Preferences::default();
+        let classes = [class("10:00")];
+        let exams = [exam(at("12:00"))];
+        // The class's lead time comes first, then the exam's hour before.
+        assert_eq!(
+            next_check(at("09:00"), &classes, &exams, &[], prefs),
+            Some(at("09:55"))
+        );
+        assert_eq!(
+            next_check(at("09:55"), &classes, &exams, &[], prefs),
+            Some(at("11:00"))
+        );
+        // Then next week's class.
+        assert_eq!(
+            next_check(at("11:00"), &classes, &exams, &[], prefs),
+            Some(at("09:55") + Duration::days(7))
+        );
+        // Nothing to remind of, nothing to check.
+        let none = Preferences {
+            class_minutes: 0,
+            exams: false,
+            tasks: false,
+        };
+        assert_eq!(next_check(at("09:00"), &classes, &exams, &[], none), None);
     }
 }

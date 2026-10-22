@@ -706,6 +706,27 @@ impl Studydesk {
             .collect())
     }
 
+    /// When to wake up and call [`Self::due_reminders`] next, if ever.
+    pub fn next_reminder_check(
+        &self,
+        at: String,
+        preferences: ReminderPreferences,
+    ) -> Result<Option<String>> {
+        let db = self.db();
+        let next = reminders::next_check(
+            moment(&at)?,
+            &schedule::list_classes(&db)?,
+            &schedule::list_one_offs(&db)?,
+            &tasks::list(&db)?,
+            reminders::Preferences {
+                class_minutes: preferences.class_minutes,
+                exams: preferences.exams,
+                tasks: preferences.tasks,
+            },
+        );
+        Ok(next.map(moment_text))
+    }
+
     // ----- backups, import and export -----
 
     pub fn backups(&self) -> Vec<BackupRecord> {
