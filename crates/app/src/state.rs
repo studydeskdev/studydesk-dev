@@ -12,13 +12,14 @@ use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate};
 use fastframe_dirs::Dirs;
 use fastframe_shell::{Closed, Headless, Resident};
 use fastframe_tray::{Event, Tray};
+use studydesk_core::backup::{self, Backup};
 use studydesk_core::notes::{self, Note};
 use studydesk_core::pomodoro::{self, Finished, Phase, Settings as PomodoroSettings, Timer};
 use studydesk_core::reminders::{self, Preferences};
 use studydesk_core::schedule::{self, Class, OneOff};
 use studydesk_core::spending::{self, Category, Entry, Total};
 use studydesk_core::tasks::{self, Task};
-use studydesk_core::{Db, settings};
+use studydesk_core::{Db, ics, settings};
 
 use crate::platform;
 use crate::theme;
@@ -128,6 +129,8 @@ pub struct Cache {
     pub totals: Vec<Total>,
     /// The current month's totals, whatever month Spending shows.
     pub this_month: Vec<Total>,
+    /// Backups in the backups folder, newest first.
+    pub backups: Vec<Backup>,
     pub stats_day: Option<NaiveDate>,
     /// Subjects to suggest on Focus: earlier sessions' and the classes'.
     pub subjects: Vec<String>,
@@ -163,6 +166,8 @@ pub struct AppState {
     pub reminders: Preferences,
     pub toast: Option<Toast>,
     pub cache: Cache,
+    /// Set when a backup replaced the data, so open forms start over.
+    pub restored: bool,
     /// What the tray's focus entry and tooltip say now, to update them only
     /// when that changes.
     tray_shown: (String, String),
@@ -216,6 +221,7 @@ impl AppState {
             reminders,
             toast: None,
             tray_shown: (String::new(), String::new()),
+            restored: false,
             cache: Cache {
                 month: current_month(),
                 ..Cache::default()
@@ -226,6 +232,7 @@ impl AppState {
         state.reload_notes();
         state.reload_spending();
         state.reload_stats();
+        state.daily_backup();
         Ok(state)
     }
 
@@ -523,6 +530,105 @@ impl AppState {
             if let Err(error) = settings::set(&self.db, key, &value) {
                 self.report("Could not save settings", error);
             }
+        }
+    }
+
+    // ----- backups and exports -----
+
+    pub fn backups_dir(&self) -> std::path::PathBuf {
+        self.dirs.state.join("backups")
+    }
+
+    fn exports_dir(&self) -> std::path::PathBuf {
+        self.dirs.state.join("exports")
+    }
+
+    pub fn reload_backups(&mut self) {
+        self.cache.backups = backup::list(&self.backups_dir());
+    }
+
+    /// Today's automatic backup, unless it is made already.
+    fn daily_backup(&mut self) {
+        let today = Local::now().date_naive();
+        if let Err(error) = backup::daily(&self.db, &self.backups_dir(), today) {
+            self.report("Could not make today's backup", error);
+        }
+        self.reload_backups();
+    }
+
+    pub fn back_up_now(&mut self) {
+        let now = Local::now().naive_local();
+        match backup::back_up_now(&self.db, &self.backups_dir(), now) {
+            Ok(path) => self.inform(format!("Backed up to {}", path.display())),
+            Err(error) => self.report("Could not back up", error),
+        }
+        self.reload_backups();
+    }
+
+    /// Replaces all data with a backup, after backing up what is here now.
+    pub fn restore(&mut self, path: &std::path::Path) {
+        let now = Local::now().naive_local();
+        if let Err(error) = backup::back_up_now(&self.db, &self.backups_dir(), now) {
+            self.report(
+                "Could not back up before restoring, so nothing changed",
+                error,
+            );
+            return;
+        }
+        if let Err(error) = backup::restore(&mut self.db, path) {
+            self.report("Could not restore the backup", error);
+            return;
+        }
+        self.reload_everything();
+        self.restored = true;
+        self.inform("Restored the backup. What was here before is saved as a backup too.");
+    }
+
+    /// Reads every setting and cached list again, after the data changed
+    /// underneath.
+    fn reload_everything(&mut self) {
+        match load_pomodoro(&self.db) {
+            Ok(settings) => {
+                self.pomodoro = settings;
+                self.timer.set_settings(settings);
+            }
+            Err(error) => self.report("Could not read settings", error),
+        }
+        if let Ok(goal) = read_u32(&self.db, "focus.daily_goal", 120) {
+            self.daily_goal = goal;
+        }
+        self.reload_schedule();
+        self.reload_tasks();
+        self.reload_notes();
+        self.reload_spending();
+        self.reload_stats();
+        self.reload_backups();
+    }
+
+    /// Writes classes, exams and dated tasks to a calendar file.
+    pub fn export_calendar(&mut self) {
+        let today = Local::now().date_naive();
+        let monday =
+            today - ChronoDuration::days(i64::from(today.weekday().num_days_from_monday()));
+        let text = ics::calendar(
+            &self.cache.classes,
+            &self.cache.one_offs,
+            &self.cache.tasks,
+            monday,
+            chrono::Utc::now().naive_utc(),
+        );
+        let folder = self.exports_dir();
+        let path = folder.join("studydesk.ics");
+        match std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, text)) {
+            Ok(()) => self.inform(format!("Calendar saved to {}", path.display())),
+            Err(error) => self.report("Could not export the calendar", error),
+        }
+    }
+
+    pub fn open_folder(&mut self, path: &std::path::Path) {
+        if let Err(error) = std::fs::create_dir_all(path).and_then(|()| platform::open_folder(path))
+        {
+            self.report("Could not open the folder", error);
         }
     }
 

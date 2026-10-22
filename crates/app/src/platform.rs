@@ -47,6 +47,21 @@ pub fn notifier() -> Option<Client> {
     Client::new(app).ok()
 }
 
+/// Opens a folder in the desktop's file manager.
+pub fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut child = std::process::Command::new(program).arg(path).spawn()?;
+    // Reap it when it exits, without holding anything up.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Shows a notification with the default sound. `None` when the desktop has
 /// no notification service, in which case nothing is shown.
 pub fn notify(client: Option<&Client>, title: &str, body: &str) {

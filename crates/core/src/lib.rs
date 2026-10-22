@@ -2,8 +2,10 @@
 //! spending and notes. Nothing here draws a window or talks to the network.
 
 pub mod availability;
+pub mod backup;
 pub mod dates;
 pub mod db;
+pub mod ics;
 pub mod notes;
 pub mod pomodoro;
 pub mod reminders;

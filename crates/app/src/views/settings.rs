@@ -1,3 +1,8 @@
+use std::path::PathBuf;
+
+use egui::Id;
+use studydesk_core::backup::Backup;
+
 use crate::kit;
 use crate::state::AppState;
 use crate::theme;
@@ -6,8 +11,14 @@ use crate::widgets;
 /// The name of the choice that follows the system's light or dark mode.
 const SYSTEM_NAME: &str = "Match system";
 
+/// How many backups the list shows.
+const BACKUPS_SHOWN: usize = 8;
+
 #[derive(Default)]
-pub struct Settings;
+pub struct Settings {
+    /// A backup waiting for the person to confirm restoring it.
+    pending_restore: Option<Backup>,
+}
 
 impl Settings {
     pub fn show(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
@@ -84,18 +95,68 @@ impl Settings {
 
         kit::section(ui, "Your data");
         kit::card(ui, |ui| {
-            ui.label("Stored on this computer");
+            let folder = app.dirs.state.clone();
+            kit::setting(ui, "Stored on this computer", |ui| {
+                if ui.add(widgets::secondary("Open folder").small()).clicked() {
+                    app.open_folder(&folder);
+                }
+            });
             ui.label(
-                theme::muted(app.dirs.state.display().to_string())
+                theme::muted(folder.display().to_string())
                     .size(12.0)
                     .monospace(),
             );
             ui.label(
-                theme::muted("Schedule, spending, notes and focus history never leave it.")
-                    .size(12.5),
+                theme::muted(
+                    "Your schedule, tasks, spending, notes and focus history never leave it.",
+                )
+                .size(12.5),
+            );
+            ui.add_space(12.0);
+            kit::divider(ui);
+
+            kit::setting(ui, "Backups", |ui| {
+                if ui.add(widgets::secondary("Back up now").small()).clicked() {
+                    app.back_up_now();
+                }
+            });
+            ui.label(
+                theme::muted("A copy is also made each day; the last seven are kept.").size(12.5),
+            );
+            ui.add_space(4.0);
+            for backup in app.cache.backups.iter().take(BACKUPS_SHOWN) {
+                kit::row(ui, |ui| {
+                    let name = if backup.daily {
+                        format!("Daily · {}", backup.made.format("%a %-d %b %Y"))
+                    } else {
+                        format!("By hand · {}", backup.made.format("%a %-d %b %Y, %H:%M"))
+                    };
+                    ui.label(name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(widgets::chip("Restore")).clicked() {
+                            self.pending_restore = Some(backup.clone());
+                        }
+                    });
+                });
+            }
+            ui.add_space(12.0);
+            kit::divider(ui);
+
+            kit::setting(ui, "Calendar file", |ui| {
+                if ui.add(widgets::secondary("Export .ics").small()).clicked() {
+                    app.export_calendar();
+                }
+            });
+            ui.label(
+                theme::muted(
+                    "Classes, exams and dated tasks, to import into a phone or web calendar.",
+                )
+                .size(12.5),
             );
         });
         ui.add_space(kit::GAP);
+
+        self.confirm_restore(ui.ctx(), app);
 
         kit::section(ui, "Studydesk");
         kit::card(ui, |ui| {
@@ -105,5 +166,30 @@ impl Settings {
                 }
             });
         });
+    }
+
+    fn confirm_restore(&mut self, ctx: &egui::Context, app: &mut AppState) {
+        let Some(backup) = self.pending_restore.clone() else {
+            return;
+        };
+        let body = format!(
+            "Everything is replaced with the backup from {}. What is here now is backed up first.",
+            backup.made.format("%a %-d %b %Y, %H:%M")
+        );
+        match kit::confirm(
+            ctx,
+            Id::new("settings.confirm-restore"),
+            "Restore this backup?",
+            &body,
+            "Restore",
+        ) {
+            Some(true) => {
+                self.pending_restore = None;
+                let path: PathBuf = backup.path;
+                app.restore(&path);
+            }
+            Some(false) => self.pending_restore = None,
+            None => {}
+        }
     }
 }

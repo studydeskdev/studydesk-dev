@@ -50,6 +50,17 @@ impl Db {
     pub fn conn(&self) -> &Connection {
         &self.conn
     }
+
+    /// Replaces the whole database with the one at `path`, in place, then
+    /// brings it up to the current version.
+    pub fn restore_from(&mut self, path: &Path) -> Result<()> {
+        self.conn.restore(
+            rusqlite::MAIN_DB,
+            path,
+            None::<fn(rusqlite::backup::Progress)>,
+        )?;
+        self.migrate()
+    }
 }
 
 /// Stores a local date and time as text, which sorts in date order.

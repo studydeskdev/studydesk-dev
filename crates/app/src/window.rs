@@ -70,6 +70,10 @@ impl eframe::App for Window {
 
         app.window_open = true;
         app.tick();
+        if std::mem::take(&mut app.restored) {
+            // Forms and open notes belong to the data before the restore.
+            *views = Views::default();
+        }
         if app.take_hide() || app.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
