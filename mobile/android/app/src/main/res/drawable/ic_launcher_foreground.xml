@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Studydesk mark: a blue circle, as in the desktop's tray. The safe
+     zone of an adaptive icon is the middle 66 of its 108 units. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF0071E3"
+        android:pathData="M54,34a20,20 0,1 0,0.001 0z" />
+</vector>
