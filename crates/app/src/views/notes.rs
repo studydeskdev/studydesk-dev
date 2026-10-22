@@ -218,8 +218,8 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         motion::ease_in_out,
     );
     let fill = motion::mix(
-        theme::ROSE_SOFT.gamma_multiply(hover * 0.5),
-        theme::ROSE_SOFT,
+        theme::palette().accent_soft.gamma_multiply(hover * 0.5),
+        theme::palette().accent_soft,
         emphasis,
     );
     if fill.a() > 0 {
@@ -234,7 +234,7 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         ui.painter().rect_filled(
             bar,
             egui::CornerRadius::same(2),
-            theme::ROSE.gamma_multiply(emphasis),
+            theme::palette().accent.gamma_multiply(emphasis),
         );
     }
 
@@ -253,7 +253,7 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         .take(60)
         .collect();
     let painter = ui.painter();
-    let title_colour = motion::mix(theme::INK, theme::ROSE_DEEP, emphasis);
+    let title_colour = motion::mix(theme::palette().ink, theme::palette().accent_deep, emphasis);
     painter.text(
         rect.left_top() + vec2(16.0, 12.0),
         egui::Align2::LEFT_TOP,
@@ -266,7 +266,7 @@ fn note_row(ui: &mut egui::Ui, note: &Note, selected: bool) -> bool {
         egui::Align2::LEFT_TOP,
         preview,
         egui::FontId::proportional(12.5),
-        theme::INK_SOFT,
+        theme::palette().ink_soft,
     );
     response.clicked()
 }

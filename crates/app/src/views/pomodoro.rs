@@ -40,9 +40,9 @@ impl Pomodoro {
     fn timer(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
         // The phase names the ring, then the ring carries the time.
         let (phase, phase_colour) = match app.timer.phase() {
-            Phase::Work => ("Focus", theme::ROSE_DEEP),
-            Phase::ShortBreak => ("Short break", theme::FREE),
-            Phase::LongBreak => ("Long break", theme::FREE),
+            Phase::Work => ("Focus", theme::palette().accent_deep),
+            Phase::ShortBreak => ("Short break", theme::palette().free),
+            Phase::LongBreak => ("Long break", theme::palette().free),
         };
         let resting = f32::from(u8::from(app.timer.phase() != Phase::Work));
         let blend = motion::tween(ui, Id::new("pomo.blend"), resting, 0.7, motion::ease_in_out);
@@ -59,8 +59,12 @@ impl Pomodoro {
         let centre = rect.center();
         let radius = RING / 2.0 - RING_WIDTH;
         let painter = ui.painter_at(rect);
-        let track = motion::mix(theme::ROSE_SOFT, theme::FREE.gamma_multiply(0.35), blend);
-        let ring = motion::mix(theme::ROSE, theme::FREE, blend);
+        let track = motion::mix(
+            theme::palette().accent_soft,
+            theme::palette().free.gamma_multiply(0.35),
+            blend,
+        );
+        let ring = motion::mix(theme::palette().accent, theme::palette().free, blend);
         painter.circle_stroke(centre, radius, Stroke::new(RING_WIDTH, track));
 
         let progress = app.timer.progress();
@@ -89,7 +93,7 @@ impl Pomodoro {
             Align2::CENTER_CENTER,
             format!("{:02}:{:02}", remaining / 60, remaining % 60),
             FontId::proportional(60.0 * (1.0 + 0.08 * (1.0 - pop))),
-            theme::INK,
+            theme::palette().ink,
         );
         painter.text(
             centre + vec2(0.0, 36.0),
@@ -194,7 +198,7 @@ impl Pomodoro {
                         ui,
                         Id::new(("subject", subject.as_str())),
                         *minutes as f32 / most as f32,
-                        theme::ROSE,
+                        theme::palette().accent,
                         (ui.available_width() - 70.0).max(60.0),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

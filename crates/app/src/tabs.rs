@@ -63,7 +63,7 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
             painter.rect_filled(
                 rect.shrink(2.0),
                 CornerRadius::same(12),
-                theme::ROSE_SOFT.gamma_multiply(hover * 0.6),
+                theme::palette().accent_soft.gamma_multiply(hover * 0.6),
             );
         }
         responses.push(response);
@@ -77,7 +77,7 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
             sw: 0,
             se: 0,
         },
-        theme::SURFACE,
+        theme::palette().surface,
     );
     painter.rect_stroke(
         highlight,
@@ -87,7 +87,7 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
             sw: 0,
             se: 0,
         },
-        Stroke::new(1.0, theme::OUTLINE),
+        Stroke::new(1.0, theme::palette().outline),
         StrokeKind::Inside,
     );
 
@@ -100,7 +100,11 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
             0.36,
             ease_in_out,
         );
-        let colour = motion::mix(theme::INK_SOFT, theme::ROSE_DEEP, emphasis);
+        let colour = motion::mix(
+            theme::palette().ink_soft,
+            theme::palette().accent_deep,
+            emphasis,
+        );
         let galley = ui
             .painter()
             .layout_no_wrap(tab.label.to_string(), font.clone(), colour);
@@ -120,7 +124,7 @@ pub fn strip<T: Copy + PartialEq>(ui: &mut Ui, tabs: &[Tab<T>], current: &mut T)
             ui.painter().circle_filled(
                 centre,
                 3.5 + pulse * 1.2,
-                theme::ROSE.gamma_multiply(0.6 + 0.4 * pulse),
+                theme::palette().accent.gamma_multiply(0.6 + 0.4 * pulse),
             );
         }
 

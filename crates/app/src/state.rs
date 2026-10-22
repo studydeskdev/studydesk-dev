@@ -19,6 +19,7 @@ use studydesk_core::spending::{self, Category, Entry, Total};
 use studydesk_core::{Db, settings};
 
 use crate::platform;
+use crate::theme;
 
 /// Warn this long before a class starts.
 const CLASS_REMINDER: ChronoDuration = ChronoDuration::minutes(5);
@@ -114,6 +115,9 @@ impl AppState {
         tray: Option<Tray>,
     ) -> studydesk_core::db::Result<Self> {
         let pomodoro = load_pomodoro(&db)?;
+        if let Some(id) = settings::get(&db, "theme")? {
+            theme::select(&id);
+        }
         let mut state = Self {
             db,
             dirs,
@@ -327,6 +331,14 @@ impl AppState {
             if let Err(error) = settings::set(&self.db, key, &value.to_string()) {
                 self.report("Could not save settings", error);
             }
+        }
+    }
+
+    /// Switches the colour theme and remembers it for the next launch.
+    pub fn set_theme(&mut self, ctx: &egui::Context, id: &str) {
+        theme::fade_to(ctx, id);
+        if let Err(error) = settings::set(&self.db, "theme", id) {
+            self.report("Could not save settings", error);
         }
     }
 

@@ -99,7 +99,7 @@ impl Schedule {
 
         if let Some(error) = self.error.clone() {
             ui.add_space(8.0);
-            ui.colored_label(theme::DANGER, error);
+            ui.colored_label(theme::palette().danger, error);
         }
 
         self.class_window(ui, app);
@@ -190,7 +190,7 @@ impl Schedule {
                 ui.vertical(|ui| {
                     let title = egui::RichText::new(&item.title).strong();
                     let title = if item.done {
-                        title.color(theme::INK_SOFT).strikethrough()
+                        title.color(theme::palette().ink_soft).strikethrough()
                     } else {
                         title
                     };

@@ -53,6 +53,7 @@ const TOAST_SHOWN: &str = "studydesk.toast-shown";
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::animate(&ctx);
         let app: &mut AppState = &mut self.app;
         let views = &mut self.views;
 
@@ -77,12 +78,16 @@ impl eframe::App for Window {
         }
 
         egui::Panel::top("tabs")
-            .frame(Frame::NONE.fill(theme::BACKGROUND).inner_margin(Margin {
-                left: 18,
-                right: 18,
-                top: 12,
-                bottom: 0,
-            }))
+            .frame(
+                Frame::NONE
+                    .fill(theme::palette().background)
+                    .inner_margin(Margin {
+                        left: 18,
+                        right: 18,
+                        top: 12,
+                        bottom: 0,
+                    }),
+            )
             .show(ui, |ui| {
                 let running = app.timer.running();
                 let items = Tab::ALL.map(|tab| TabItem {
@@ -106,16 +111,20 @@ impl eframe::App for Window {
             let p = motion::entrance(ui, Id::new("studydesk.toast"), ease_out_back);
             let lift = ((1.0 - p) * 18.0).max(0.0);
             egui::Panel::bottom("status")
-                .frame(Frame::NONE.fill(theme::BACKGROUND).inner_margin(Margin {
-                    left: 18,
-                    right: 18,
-                    top: 8 + lift as i8,
-                    bottom: 8,
-                }))
+                .frame(
+                    Frame::NONE
+                        .fill(theme::palette().background)
+                        .inner_margin(Margin {
+                            left: 18,
+                            right: 18,
+                            top: 8 + lift as i8,
+                            bottom: 8,
+                        }),
+                )
                 .show(ui, |ui| {
                     ui.set_opacity(p.clamp(0.0, 1.0));
                     ui.horizontal(|ui| {
-                        ui.colored_label(theme::DANGER, message);
+                        ui.colored_label(theme::palette().danger, message);
                         if ui.add(crate::widgets::chip("Dismiss")).clicked() {
                             app.toast = None;
                         }
@@ -124,12 +133,16 @@ impl eframe::App for Window {
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(theme::BACKGROUND).inner_margin(Margin {
-                left: 18,
-                right: 18,
-                top: 0,
-                bottom: 18,
-            }))
+            .frame(
+                Frame::NONE
+                    .fill(theme::palette().background)
+                    .inner_margin(Margin {
+                        left: 18,
+                        right: 18,
+                        top: 0,
+                        bottom: 18,
+                    }),
+            )
             .show(ui, |ui| {
                 let p = motion::entrance(ui, Id::new("studydesk.page"), ease_out_back);
                 let fade = p.clamp(0.0, 1.0);

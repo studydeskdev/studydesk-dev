@@ -23,7 +23,7 @@ pub fn page(ui: &mut Ui, title: &str, subtitle: &str, actions: impl FnOnce(&mut 
                 egui::RichText::new(title)
                     .size(24.0)
                     .strong()
-                    .color(theme::INK),
+                    .color(theme::palette().ink),
             );
             if !subtitle.is_empty() {
                 ui.label(theme::muted(subtitle).size(13.5));
@@ -40,7 +40,7 @@ pub fn section(ui: &mut Ui, title: &str) {
         egui::RichText::new(title.to_uppercase())
             .size(11.5)
             .strong()
-            .color(theme::INK_SOFT),
+            .color(theme::palette().ink_soft),
     );
     ui.add_space(6.0);
 }
@@ -71,7 +71,7 @@ pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {
         ui.painter().rect_filled(
             rect,
             CornerRadius::same(12),
-            theme::ROSE_SOFT.gamma_multiply(hover * 0.45),
+            theme::palette().accent_soft.gamma_multiply(hover * 0.45),
         );
     }
     let inner = rect.shrink2(vec2(12.0, 0.0));
@@ -89,7 +89,7 @@ pub fn divider(ui: &mut Ui) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, 0.0, theme::OUTLINE.gamma_multiply(0.6));
+        .rect_filled(rect, 0.0, theme::palette().outline.gamma_multiply(0.6));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,10 +112,17 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tooltip: &str) -> Response {
         ease_in_out,
     );
     if hover > 0.0 {
-        ui.painter()
-            .circle_filled(rect.center(), 15.0, theme::ROSE_SOFT.gamma_multiply(hover));
+        ui.painter().circle_filled(
+            rect.center(),
+            15.0,
+            theme::palette().accent_soft.gamma_multiply(hover),
+        );
     }
-    let colour = motion::mix(theme::INK_SOFT, theme::ROSE_DEEP, hover);
+    let colour = motion::mix(
+        theme::palette().ink_soft,
+        theme::palette().accent_deep,
+        hover,
+    );
     draw_icon(ui, rect.center(), icon, colour);
     response
 }
@@ -153,7 +160,7 @@ pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> 
         .iter()
         .map(|label| {
             ui.painter()
-                .layout_no_wrap(label.to_string(), font.clone(), theme::INK)
+                .layout_no_wrap(label.to_string(), font.clone(), theme::palette().ink)
                 .size()
                 .x
                 + 28.0
@@ -164,7 +171,7 @@ pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> 
     ui.painter().rect_filled(
         track,
         CornerRadius::same(17),
-        theme::ROSE_SOFT.gamma_multiply(0.7),
+        theme::palette().accent_soft.gamma_multiply(0.7),
     );
 
     let mut lefts = Vec::with_capacity(labels.len());
@@ -178,11 +185,11 @@ pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> 
     let thumb =
         egui::Rect::from_min_size(pos2(thumb_left, track.top() + 4.0), vec2(thumb_width, 26.0));
     ui.painter()
-        .rect_filled(thumb, CornerRadius::same(13), theme::SURFACE);
+        .rect_filled(thumb, CornerRadius::same(13), theme::palette().surface);
     ui.painter().rect_stroke(
         thumb,
         CornerRadius::same(13),
-        Stroke::new(1.0, theme::OUTLINE),
+        Stroke::new(1.0, theme::palette().outline),
         egui::StrokeKind::Inside,
     );
 
@@ -198,7 +205,11 @@ pub fn segmented(ui: &mut Ui, id: Id, labels: &[&str], selected: &mut usize) -> 
             0.3,
             ease_in_out,
         );
-        let colour = motion::mix(theme::INK_SOFT, theme::ROSE_DEEP, emphasis);
+        let colour = motion::mix(
+            theme::palette().ink_soft,
+            theme::palette().accent_deep,
+            emphasis,
+        );
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_string(), font.clone(), colour);
@@ -217,7 +228,7 @@ pub fn bar(ui: &mut Ui, id: Id, fraction: f32, tint: Color32, width: f32) {
     let shown = motion::tween(ui, id, fraction.clamp(0.0, 1.0), 0.8, motion::ease_out);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(3), theme::ROSE_SOFT);
+        .rect_filled(rect, CornerRadius::same(3), theme::palette().accent_soft);
     let filled = egui::Rect::from_min_size(rect.min, vec2(rect.width() * shown, rect.height()));
     ui.painter()
         .rect_filled(filled, CornerRadius::same(3), tint);
@@ -229,14 +240,15 @@ pub fn empty(ui: &mut Ui, title: &str, body: &str) {
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
         ui.painter()
-            .circle_filled(rect.center(), 28.0, theme::ROSE_SOFT);
-        ui.painter().circle_filled(rect.center(), 8.0, theme::ROSE);
+            .circle_filled(rect.center(), 28.0, theme::palette().accent_soft);
+        ui.painter()
+            .circle_filled(rect.center(), 8.0, theme::palette().accent);
         ui.add_space(12.0);
         ui.label(
             egui::RichText::new(title)
                 .size(17.0)
                 .strong()
-                .color(theme::INK),
+                .color(theme::palette().ink),
         );
         ui.label(theme::muted(body).size(13.5));
     });
@@ -260,7 +272,7 @@ pub fn figure(ui: &mut Ui, caption: &str, value: &str) {
             egui::RichText::new(value)
                 .size(26.0)
                 .strong()
-                .color(theme::INK),
+                .color(theme::palette().ink),
         );
     });
 }

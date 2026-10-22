@@ -33,7 +33,7 @@ pub fn draw(
     let column_width = grid.width() / days as f32;
     let today = chrono::Local::now().date_naive();
     let (start_hour, end_hour) = hours;
-    let line = Stroke::new(1.0, theme::OUTLINE);
+    let line = Stroke::new(1.0, theme::palette().outline);
 
     for hour in start_hour..=end_hour {
         let y = grid.top()
@@ -44,7 +44,7 @@ pub fn draw(
             Align2::RIGHT_CENTER,
             format!("{hour:02}:00"),
             FontId::proportional(11.0),
-            theme::INK_SOFT,
+            theme::palette().ink_soft,
         );
     }
 
@@ -58,9 +58,9 @@ pub fn draw(
             pos2(grid.left() + (day + 1) as f32 * column_width, grid.bottom()),
         );
         let heading_colour = if date == today {
-            theme::ROSE
+            theme::palette().accent
         } else {
-            theme::INK_SOFT
+            theme::palette().ink_soft
         };
         painter.text(
             pos2(column.center().x, outer.top() + 4.0),
@@ -97,7 +97,7 @@ pub fn draw(
                         pos2(column.right() - 1.0, to_y(visible.end)),
                     ),
                     4.0,
-                    theme::FREE.gamma_multiply(0.28),
+                    theme::palette().free.gamma_multiply(0.28),
                 );
             }
         }
@@ -120,7 +120,7 @@ pub fn draw(
                     Align2::LEFT_TOP,
                     &block.label,
                     FontId::proportional(11.0),
-                    theme::INK,
+                    theme::palette().ink,
                 );
             }
         }

@@ -67,7 +67,7 @@ impl Spending {
 
         if let Some(error) = self.error.clone() {
             ui.add_space(8.0);
-            ui.colored_label(theme::DANGER, error);
+            ui.colored_label(theme::palette().danger, error);
         }
 
         self.expense_window(ui, app);
@@ -169,7 +169,7 @@ impl Spending {
             .allow_drag(false)
             .allow_scroll(false)
             .show(ui, |plot_ui| {
-                plot_ui.bar_chart(BarChart::new("Spent", bars).color(theme::ROSE));
+                plot_ui.bar_chart(BarChart::new("Spent", bars).color(theme::palette().accent));
             });
     }
 
@@ -203,9 +203,9 @@ impl Spending {
             if let Some(budget) = total.budget_cents.filter(|budget| *budget > 0) {
                 let fraction = kit::ratio(total.spent_cents as f64, budget as f64);
                 let tint = if fraction > 1.0 {
-                    theme::DANGER
+                    theme::palette().danger
                 } else {
-                    theme::ROSE
+                    theme::palette().accent
                 };
                 kit::bar(
                     ui,
@@ -419,7 +419,7 @@ impl Spending {
                     }
                 });
                 if let Some(error) = self.error.clone() {
-                    ui.colored_label(theme::DANGER, error);
+                    ui.colored_label(theme::palette().danger, error);
                 }
             });
         self.categories_open = open;

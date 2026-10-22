@@ -1,7 +1,7 @@
 //! Buttons that move: they lift a little on hover, press in on click, and
 //! spring back when released.
 
-use egui::{Color32, CornerRadius, FontId, Response, Sense, Stroke, Ui, Vec2, Widget, vec2};
+use egui::{CornerRadius, FontId, Response, Sense, Stroke, Ui, Vec2, Widget, vec2};
 
 use crate::motion::{self, ease_in_out, ease_out_back};
 use crate::theme;
@@ -65,9 +65,9 @@ impl Widget for Pill<'_> {
             (14.5, vec2(18.0, 8.0))
         };
         let text_colour = match self.style {
-            Style::Primary => Color32::WHITE,
-            Style::Secondary => theme::ROSE_DEEP,
-            Style::Ghost => theme::INK_SOFT,
+            Style::Primary => theme::palette().on_accent,
+            Style::Secondary => theme::palette().accent_deep,
+            Style::Ghost => theme::palette().ink_soft,
         };
         let galley = ui.painter().layout_no_wrap(
             self.text.to_string(),
@@ -105,18 +105,28 @@ impl Widget for Pill<'_> {
 
         let (fill, stroke) = match self.style {
             Style::Primary => (
-                motion::mix(theme::ROSE, theme::ROSE_DEEP, hover * 0.3),
+                motion::mix(
+                    theme::palette().accent,
+                    theme::palette().accent_deep,
+                    hover * 0.3,
+                ),
                 Stroke::NONE,
             ),
             Style::Secondary => (
                 motion::mix(
-                    theme::ROSE_SOFT.gamma_multiply(0.55),
-                    theme::ROSE_SOFT,
+                    theme::palette().accent_soft.gamma_multiply(0.55),
+                    theme::palette().accent_soft,
                     hover,
                 ),
-                Stroke::new(1.0, motion::mix(theme::OUTLINE, theme::ROSE, hover)),
+                Stroke::new(
+                    1.0,
+                    motion::mix(theme::palette().outline, theme::palette().accent, hover),
+                ),
             ),
-            Style::Ghost => (theme::ROSE_SOFT.gamma_multiply(hover * 0.75), Stroke::NONE),
+            Style::Ghost => (
+                theme::palette().accent_soft.gamma_multiply(hover * 0.75),
+                Stroke::NONE,
+            ),
         };
         let fill = if enabled {
             fill
@@ -131,7 +141,7 @@ impl Widget for Pill<'_> {
             painter.rect_filled(
                 scaled.translate(vec2(0.0, lift)).expand(1.0),
                 radius,
-                theme::ROSE.gamma_multiply(0.18 + 0.12 * hover),
+                theme::palette().accent.gamma_multiply(0.18 + 0.12 * hover),
             );
         }
         painter.rect(scaled, radius, fill, stroke, egui::StrokeKind::Inside);
