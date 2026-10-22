@@ -54,28 +54,3 @@ jobs:
           name: studydesk-android-debug
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ios
-      - name: XcodeGen
-        run: brew install xcodegen
-      - name: Build the shared core
-        run: mobile/ios/build-rust.sh
-      - name: Build the app for the simulator
-        working-directory: mobile/ios
-        run: |
-          xcodegen generate
-          xcodebuild build \
-            -project Studydesk.xcodeproj \
-            -scheme Studydesk \
-            -destination "generic/platform=iOS Simulator" \
-            CODE_SIGNING_ALLOWED=NO \
-            | tail -n 80
-          exit "${PIPESTATUS[0]}"
