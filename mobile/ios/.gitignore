@@ -1,0 +1,5 @@
+generated/
+StudydeskCore.xcframework/
+Studydesk.xcodeproj/
+Studydesk/Info.plist
+build/
