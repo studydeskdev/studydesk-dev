@@ -595,7 +595,7 @@ struct SettingsView: View {
 
 /// Text to save through the system's file picker.
 struct TextFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.plainText] }
+    static var readableContentTypes: [UTType] { [.plainText, .commaSeparatedText, .calendarEvent] }
     var text: String
 
     init(text: String) { self.text = text }

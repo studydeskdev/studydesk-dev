@@ -22,7 +22,8 @@ targets:
       - framework: StudydeskCore.xcframework
         embed: false
     info:
-      path: Studydesk/Info.plist
+      # Generated here, outside the sources, so it is not copied as a resource.
+      path: Info.plist
       properties:
         CFBundleDisplayName: Studydesk
         UILaunchScreen: {}
