@@ -17,7 +17,7 @@ use crate::motion::{self, ease_out};
 use crate::state::{AppState, Tab, ToastKind};
 use crate::tabs::{self, Tab as TabItem};
 use crate::theme;
-use crate::views::{notes, pomodoro, schedule, settings, spending};
+use crate::views::{notes, pomodoro, schedule, settings, spending, tasks};
 
 const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(250);
 const PAGE_IN: f32 = 0.25;
@@ -32,6 +32,7 @@ struct Views {
     schedule: schedule::Schedule,
     spending: spending::Spending,
     settings: settings::Settings,
+    tasks: tasks::Tasks,
 }
 
 pub struct Window {
@@ -145,6 +146,7 @@ impl eframe::App for Window {
                             ui.add_space(24.0 + rise);
                             match app.tab {
                                 Tab::Schedule => views.schedule.show(ui, app),
+                                Tab::Tasks => views.tasks.show(ui, app),
                                 Tab::Pomodoro => views.pomodoro.show(ui, app),
                                 Tab::Spending => views.spending.show(ui, app),
                                 Tab::Notes => views.notes.show(ui, app),
@@ -326,6 +328,7 @@ fn shortcuts(ctx: &egui::Context, app: &mut AppState, views: &mut Views) {
             Tab::Notes => views.notes.new_note(app),
             Tab::Spending => views.spending.open_expense(app),
             Tab::Schedule => views.schedule.open_class(),
+            Tab::Tasks => views.tasks.focus_add(),
             Tab::Pomodoro | Tab::Settings => {}
         }
     }

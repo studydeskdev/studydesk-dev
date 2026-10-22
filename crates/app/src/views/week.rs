@@ -22,12 +22,15 @@ const HEADER: f32 = 30.0;
 const FOOTER: f32 = 8.0;
 
 /// Draws `days` columns from `first`, between `hours` (start and end hour).
+/// `tasks_due` counts open tasks due on a day, shown as a badge in its
+/// column.
 pub fn draw(
     ui: &mut egui::Ui,
     first: NaiveDate,
     days: i64,
     hours: (u32, u32),
     blocks: &[Block],
+    tasks_due: &[(NaiveDate, usize)],
     height: f32,
 ) {
     let palette = theme::palette();
@@ -72,6 +75,9 @@ pub fn draw(
             date,
             date == today,
         );
+        if let Some((_, count)) = tasks_due.iter().find(|(day, _)| *day == date) {
+            task_badge(ui, column, *count);
+        }
         if day > 0 {
             painter.line_segment(
                 [
@@ -155,6 +161,31 @@ fn day_heading(painter: &egui::Painter, x: f32, top: f32, date: NaiveDate, today
         number_centre - number_galley.size() / 2.0,
         number_galley,
         palette.ink,
+    );
+}
+
+/// A small pill at the top of a column saying how many tasks are due.
+fn task_badge(ui: &egui::Ui, column: Rect, count: usize) {
+    let palette = theme::palette();
+    let text = if count == 1 {
+        "1 task".to_string()
+    } else {
+        format!("{count} tasks")
+    };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text, theme::font(Weight::Medium, 10.0), palette.accent_deep);
+    let size = galley.size() + vec2(10.0, 4.0);
+    let rect = Rect::from_min_size(
+        pos2(column.center().x - size.x / 2.0, column.top() + 3.0),
+        size,
+    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(8), palette.accent_soft);
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        palette.accent_deep,
     );
 }
 

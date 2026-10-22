@@ -16,6 +16,7 @@ use studydesk_core::notes::{self, Note};
 use studydesk_core::pomodoro::{self, Finished, Phase, Settings as PomodoroSettings, Timer};
 use studydesk_core::schedule::{self, Class, OneOff};
 use studydesk_core::spending::{self, Category, Entry, Total};
+use studydesk_core::tasks::{self, Task};
 use studydesk_core::{Db, settings};
 
 use crate::platform;
@@ -44,6 +45,7 @@ pub struct Toast {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Schedule,
+    Tasks,
     Pomodoro,
     Spending,
     Notes,
@@ -52,12 +54,19 @@ pub enum Tab {
 
 impl Tab {
     /// The tabs in the top bar, in order. Settings opens from its button.
-    pub const BAR: [Tab; 4] = [Tab::Schedule, Tab::Pomodoro, Tab::Spending, Tab::Notes];
+    pub const BAR: [Tab; 5] = [
+        Tab::Schedule,
+        Tab::Tasks,
+        Tab::Pomodoro,
+        Tab::Spending,
+        Tab::Notes,
+    ];
 
     /// The name stored to reopen this tab at the next launch.
     fn id(self) -> &'static str {
         match self {
             Tab::Schedule => "schedule",
+            Tab::Tasks => "tasks",
             Tab::Pomodoro => "focus",
             Tab::Spending => "spending",
             Tab::Notes => "notes",
@@ -75,6 +84,7 @@ impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Tab::Schedule => "Schedule",
+            Tab::Tasks => "Tasks",
             Tab::Pomodoro => "Focus",
             Tab::Spending => "Spending",
             Tab::Notes => "Notes",
@@ -107,6 +117,7 @@ impl Inbox {
 pub struct Cache {
     pub classes: Vec<Class>,
     pub one_offs: Vec<OneOff>,
+    pub tasks: Vec<Task>,
     pub notes: Vec<Note>,
     pub categories: Vec<Category>,
     pub month: (i32, u32),
@@ -193,6 +204,7 @@ impl AppState {
             },
         };
         state.reload_schedule();
+        state.reload_tasks();
         state.reload_notes();
         state.reload_spending();
         state.reload_stats();
@@ -380,6 +392,13 @@ impl AppState {
                 self.reload_subjects();
             }
             (Err(error), _) | (_, Err(error)) => self.report("Could not read the schedule", error),
+        }
+    }
+
+    pub fn reload_tasks(&mut self) {
+        match tasks::list(&self.db) {
+            Ok(list) => self.cache.tasks = list,
+            Err(error) => self.report("Could not read tasks", error),
         }
     }
 

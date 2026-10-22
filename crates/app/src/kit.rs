@@ -80,6 +80,16 @@ pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// A card for a list of [`row`]s: less padding, since rows bring their own.
+pub fn list_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    theme::card()
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+}
+
 /// A list row with a soft hover highlight. The row is as wide as the space
 /// it is placed in.
 pub fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Response {

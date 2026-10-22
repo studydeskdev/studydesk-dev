@@ -185,7 +185,29 @@ impl Schedule {
                 }
             })
             .collect();
-        week::draw(ui, monday, 7, schedule_hours(&found), &blocks, 480.0);
+        let mut tasks_due: Vec<(NaiveDate, usize)> = Vec::new();
+        for due in app
+            .cache
+            .tasks
+            .iter()
+            .filter(|task| !task.done)
+            .filter_map(|task| task.due)
+            .filter(|due| *due >= monday && *due < monday + Duration::days(7))
+        {
+            match tasks_due.iter_mut().find(|(day, _)| *day == due) {
+                Some((_, count)) => *count += 1,
+                None => tasks_due.push((due, 1)),
+            }
+        }
+        week::draw(
+            ui,
+            monday,
+            7,
+            schedule_hours(&found),
+            &blocks,
+            &tasks_due,
+            480.0,
+        );
     }
 
     fn classes(&mut self, ui: &mut egui::Ui, app: &mut AppState) {
