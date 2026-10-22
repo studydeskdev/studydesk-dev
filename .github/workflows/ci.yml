@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # Branches, and release tags (v*) to publish; other tags need no build.
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 

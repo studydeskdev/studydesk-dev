@@ -1,7 +1,10 @@
 name: Mobile
 
 on:
+  # Branches only: a release tag, such as the Android preview's, needs no
+  # new build.
   push:
+    branches: ["**"]
     paths:
       - "crates/core/**"
       - "crates/mobile/**"
